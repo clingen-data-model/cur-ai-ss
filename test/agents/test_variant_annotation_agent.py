@@ -210,3 +210,131 @@ def test_other_source_failure_still_soft(monkeypatch):
     )
     [result] = agent.enrich_variants_batch([hv], 'IFT74')
     assert result.gnomad_an == 2
+
+
+# --- VEP and SpliceAI on variants SpliceAI cannot score ---------------------
+
+# A 20.4 kb deletion that VEP's SpliceAI plugin never answered for (paper 90,
+# 2026-11-30): with SpliceAI=2 the query hung past 90 s, without it VEP
+# returned in seconds.
+_LARGE_DELETION_G = 'NC_000009.12:g.27040565_27060992del'
+_VEP_ANSWER = [
+    {
+        'transcript_consequences': [
+            {
+                'gene_symbol': 'IFT74',
+                'mane_select': 'NM_025103.4',
+                'impact': 'HIGH',
+                'exon': '14-19/20',
+                'consequence_terms': ['feature_truncation'],
+            }
+        ]
+    }
+]
+
+
+class _VepSession:
+    """Answers VEP queries in turn: an exception is raised, a payload returned."""
+
+    def __init__(self, *answers: Any) -> None:
+        self.answers = list(answers)
+        self.urls: list[str] = []
+
+    def get(self, url: str, **_: Any) -> _Response:
+        self.urls.append(url)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return _Response(answer)
+
+
+@pytest.mark.parametrize(
+    ('coordinates', 'hgvs_g', 'span'),
+    [
+        ('9-26962052-C-T', None, 1),
+        ('9-27040564-' + 'A' * 300 + '-A', None, 300),
+        (None, _LARGE_DELETION_G, 20428),
+        (None, 'NC_000009.12:g.26959922_26962969delinsTTA', 3048),
+        (None, 'NC_000009.12:g.100_101insACGTACGT', 8),
+        (None, 'NC_000009.12:g.26962052C>T', 1),
+        (None, None, None),
+        ('not-coordinates', 'NM_025103.4:c.789+2T>G', None),
+    ],
+)
+def test_variant_span(coordinates, hgvs_g, span):
+    assert agent.variant_span(coordinates, hgvs_g) == span
+
+
+def test_large_deletion_asks_neither_source_for_spliceai(monkeypatch):
+    vep = _VepSession(_VEP_ANSWER)
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    monkeypatch.setattr(
+        agent, 'spliceai_lookup', lambda *_: pytest.fail('asked the Lookup')
+    )
+    result = agent.vep_lookup(None, _LARGE_DELETION_G, None, 'IFT74')
+    assert 'SpliceAI' not in vep.urls[0]
+    assert 'REVEL=1' in vep.urls[0]
+    assert result.exon == '14-19/20'
+    assert result.spliceai is None
+
+
+def test_small_variant_still_asks_for_spliceai(monkeypatch):
+    vep = _VepSession(_VEP_ANSWER)
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    asked: list[str] = []
+    monkeypatch.setattr(
+        agent, 'spliceai_lookup', lambda coords, _: asked.append(coords)
+    )
+    agent.vep_lookup(
+        None, 'NC_000009.12:g.26962052C>T', None, 'IFT74', '9-26962052-C-T'
+    )
+    assert 'SpliceAI=2' in vep.urls[0]
+    assert asked == ['9-26962052-C-T']
+
+
+def test_vep_timeout_with_spliceai_asks_again_without_it(monkeypatch):
+    vep = _VepSession(requests.exceptions.ReadTimeout('stalled'), _VEP_ANSWER)
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    monkeypatch.setattr(agent, 'spliceai_lookup', lambda *_: None)
+    result = agent.vep_lookup(None, 'NC_000009.12:g.26962052C>T', None, 'IFT74')
+    assert ['SpliceAI=2' in url for url in vep.urls] == [True, False]
+    assert result.exon == '14-19/20'
+    assert result.vep_consequence == 'feature_truncation'
+
+
+def test_vep_timeout_without_spliceai_gives_up(monkeypatch):
+    vep = _VepSession(requests.exceptions.ReadTimeout('stalled'))
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    result = agent.vep_lookup(None, _LARGE_DELETION_G, None, 'IFT74')
+    assert len(vep.urls) == 1
+    assert result.exon is None
+
+
+def test_vep_session_does_not_retry_a_read_timeout():
+    """A real slow server: the read timeout surfaces as requests' ReadTimeout
+    (which vep_lookup catches as Timeout) after one request, not as a
+    ConnectionError after six."""
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    hits: list[float] = []
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            hits.append(time.monotonic())
+            time.sleep(1)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(requests.exceptions.ReadTimeout):
+            agent._vep_session().get(
+                f'http://127.0.0.1:{server.server_port}/', timeout=0.2
+            )
+    finally:
+        server.shutdown()
+    assert len(hits) == 1

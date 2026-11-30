@@ -1,4 +1,5 @@
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Optional, Tuple, cast
 
@@ -57,6 +58,14 @@ SPLICEAI_LOOKUP_BASE = 'https://spliceai-38-xwkwwwxdwq-uc.a.run.app'
 # with it the Lookup gave the same scores and positions as VEP for
 # BRCA2 c.68-2A>G, so a score from either source means the same thing.
 SPLICEAI_LOOKUP_DISTANCE = 50
+# SpliceAI scores small variants only: Ensembl's precomputed set holds SNVs and
+# short indels, and the SpliceAI tool skips a ref allele longer than twice its
+# scoring distance. Above this span neither source is asked. VEP's SpliceAI
+# plugin did not answer at all for a 20.4 kb deletion (paper 90, 2026-11-30;
+# the same query without SpliceAI=2 returned in seconds), and the Lookup
+# answered a ~3 kb delins with an error.
+SPLICEAI_MAX_SPAN_BP = 2 * SPLICEAI_LOOKUP_DISTANCE
+VEP_TIMEOUT_S = 30
 
 
 def _get_session_with_retries() -> requests.Session:
@@ -72,6 +81,56 @@ def _get_session_with_retries() -> requests.Session:
     session.mount('http://', adapter)
     session.mount('https://', adapter)
     return session
+
+
+def _vep_session() -> requests.Session:
+    """A session for VEP that retries rate limits and server errors but not a
+    read timeout. A VEP query that times out tends to time out again (the
+    SpliceAI plugin on a large deletion never answers), and retrying it five
+    times with backoff held one annotation for four minutes."""
+    session = requests.Session()
+    retry_strategy = Retry(
+        total=5,
+        read=False,
+        backoff_factor=2,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=['GET', 'POST'],
+    )
+    adapter = HTTPAdapter(max_retries=retry_strategy)
+    session.mount('http://', adapter)
+    session.mount('https://', adapter)
+    return session
+
+
+def variant_span(
+    gnomad_style_coordinates: str | None, hgvs_g: str | None
+) -> int | None:
+    """The number of reference or inserted bases the variant spans, whichever
+    is larger: from its gnomAD-style coordinates (chrom-pos-ref-alt), else
+    from the range and inserted sequence of its g. HGVS. None when neither
+    tells."""
+    if gnomad_style_coordinates:
+        parts = gnomad_style_coordinates.split('-')
+        if len(parts) == 4:
+            return max(len(parts[2]), len(parts[3]))
+    if hgvs_g:
+        description = hgvs_g.rpartition(':')[2]
+        span = 1
+        if match := re.search(r'g\.(\d+)_(\d+)', description):
+            span = int(match.group(2)) - int(match.group(1)) + 1
+        elif not re.search(r'g\.\d+', description):
+            return None
+        if match := re.search(r'(?:ins|dup)([ACGTN]+)$', description):
+            span = max(span, len(match.group(1)))
+        return span
+    return None
+
+
+def spliceai_applies(gnomad_style_coordinates: str | None, hgvs_g: str | None) -> bool:
+    """Whether SpliceAI can score the variant (see SPLICEAI_MAX_SPAN_BP). A
+    variant of unknown size is asked about, as before."""
+    span = variant_span(gnomad_style_coordinates, hgvs_g)
+    return span is None or span <= SPLICEAI_MAX_SPAN_BP
 
 
 CLINVAR_GOLD_STARS_LOOKUP = {
@@ -220,11 +279,13 @@ def vep_lookup(
     When VEP answers but carries no SpliceAI score, the score is asked of the
     SpliceAI Lookup (given coordinates). Only then: a VEP failure leaves the
     variant without SpliceAI rather than sending it to the Lookup, whose
-    public API is rate-limited."""
-    result_variant = _vep_annotations(rsid, hgvs_g, hgvs_c, gene_symbol)
+    public API is rate-limited. A variant too large for SpliceAI
+    (spliceai_applies) is asked of neither."""
+    with_spliceai = spliceai_applies(gnomad_style_coordinates, hgvs_g)
+    result_variant = _vep_annotations(rsid, hgvs_g, hgvs_c, gene_symbol, with_spliceai)
     if result_variant is None:
         return AnnotatedVariant(rsid=rsid)
-    if result_variant.spliceai is None and gnomad_style_coordinates:
+    if result_variant.spliceai is None and with_spliceai and gnomad_style_coordinates:
         result_variant.spliceai = spliceai_lookup(gnomad_style_coordinates, gene_symbol)
     return result_variant
 
@@ -234,30 +295,44 @@ def _vep_annotations(
     hgvs_g: str | None,
     hgvs_c: str | None,
     gene_symbol: str,
+    with_spliceai: bool = True,
 ) -> AnnotatedVariant | None:
-    """VEP's annotations of the variant, or None when VEP did not answer."""
+    """VEP's annotations of the variant, or None when VEP did not answer.
+
+    A query with SpliceAI that times out is asked once more without it, so a
+    variant the plugin stalls on still gets its consequence, exon, REVEL and
+    AlphaMissense: until 2026-11-30 it was stored with none of them."""
+    params = 'mane=1&numbers=1&REVEL=1&AlphaMissense=1'
+    if with_spliceai:
+        params += '&SpliceAI=2'
     if hgvs_g is not None:
-        ext = f'/vep/human/hgvs/{hgvs_g}?mane=1&numbers=1&SpliceAI=2&REVEL=1&AlphaMissense=1'
+        ext = f'/vep/human/hgvs/{hgvs_g}?{params}'
         variant_id = hgvs_g
     elif hgvs_c is not None:
-        ext = f'/vep/human/hgvs/{hgvs_c}?mane=1&numbers=1&SpliceAI=2&REVEL=1&AlphaMissense=1'
+        ext = f'/vep/human/hgvs/{hgvs_c}?{params}'
         variant_id = hgvs_c
     elif rsid is not None:
-        ext = (
-            f'/vep/human/id/{rsid}?mane=1&numbers=1&SpliceAI=2&REVEL=1&AlphaMissense=1'
-        )
+        ext = f'/vep/human/id/{rsid}?{params}'
         variant_id = rsid
     else:
         raise ValueError('Requires rsid or hgvs_g or hgvs_c')
 
-    session = _get_session_with_retries()
+    session = _vep_session()
     headers = {'Content-Type': 'application/json'}
 
     try:
         logger.info(f'VEP request: {VEP_BASE + ext}')
-        r = session.get(VEP_BASE + ext, headers=headers, timeout=30)
+        r = session.get(VEP_BASE + ext, headers=headers, timeout=VEP_TIMEOUT_S)
         r.raise_for_status()
         data = r.json()
+    except requests.exceptions.Timeout as e:
+        if with_spliceai:
+            logger.warning(
+                f'VEP timed out for {variant_id} with SpliceAI; asking without it: {e}'
+            )
+            return _vep_annotations(rsid, hgvs_g, hgvs_c, gene_symbol, False)
+        logger.error(f'VEP lookup failed for {variant_id}: {e}')
+        return None
     except requests.exceptions.RequestException as e:
         logger.error(f'VEP lookup failed for {variant_id}: {e}')
         return None
