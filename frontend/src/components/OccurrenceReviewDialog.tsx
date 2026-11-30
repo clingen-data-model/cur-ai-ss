@@ -13,6 +13,7 @@
  *   J / K  previous / next occurrence
  *   a      accept: stamp the occurrence as reviewed (lib/models/signoff.py)
  *          and go to the next unreviewed one; on an accepted one, take it back
+ *          (the legend then reads "take back")
  *   x      reject: delete the occurrence, as the table's delete does; only
  *          with the occurrence as a whole in focus, since a field cannot be
  *          rejected, only changed
@@ -68,6 +69,7 @@ import { FlagCard } from '@/components/FlagIndicator'
 import {
   ReviewSplit,
   KeyLegend,
+  withTakeBack,
   StepLabel,
   dialogAbove,
   useReviewKeys,
@@ -676,7 +678,12 @@ export function OccurrenceReviewDialog({
                     <p className="text-sm text-muted-foreground">No occurrences left to review.</p>
                   )}
                 </div>
-                <KeyLegend keys={field === null ? OCCURRENCE_KEYS : FIELD_KEYS} />
+                <KeyLegend
+                  keys={withTakeBack(
+                    field === null ? OCCURRENCE_KEYS : FIELD_KEYS,
+                    current !== undefined && isAccepted(current),
+                  )}
+                />
               </>
             }
             pdf={
