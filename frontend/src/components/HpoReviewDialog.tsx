@@ -44,6 +44,7 @@ import { RelinkHpoDialog } from '@/components/RelinkHpoDialog'
 import {
   ReviewSplit,
   KeyLegend,
+  withTakeBack,
   Quotes,
   StepLabel,
   Why,
@@ -390,7 +391,7 @@ export function HpoReviewDialog({
                     <p className="text-sm text-muted-foreground">No phenotypes left to review.</p>
                   )}
                 </div>
-                <KeyLegend keys={KEYS} />
+                <KeyLegend keys={withTakeBack(KEYS, !!current?.reviewed_at)} />
               </>
             }
             pdf={<EvidencePanes paperId={paperId} pdfUrl={pdfUrl} filename={filename} target={target} />}

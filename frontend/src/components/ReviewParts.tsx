@@ -94,6 +94,13 @@ export function Why({ label, children }: { label: string; children: ReactNode })
   )
 }
 
+/** The legend's keys for the step on screen: once it is accepted, `a` takes
+ * the acceptance back, and the legend says so rather than "accept". */
+export function withTakeBack(keys: [string, string][], accepted: boolean): [string, string][] {
+  if (!accepted) return keys
+  return keys.map(([key, label]) => [key, key === 'a' ? label.replace('accept', 'take back') : label])
+}
+
 export function KeyLegend({ keys }: { keys: [string, string][] }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground">
