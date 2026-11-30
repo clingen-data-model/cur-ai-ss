@@ -36,6 +36,8 @@ Normalizes variants to standard formats. Its input is the variant row's plain fi
 
 Adds annotations (SpliceAI, etc.)
 
+SpliceAI is asked for only when the variant spans at most 100 bp (`SPLICEAI_MAX_SPAN_BP` in `lib/agents/variant_annotation_agent.py`), from VEP's plugin or the SpliceAI Lookup. Until 2026-11-30 every VEP query carried `SpliceAI=2`; for a 20.4 kb deletion (paper 90) the plugin never answered, the session retried the 30 s read timeout five times with backoff, and after four minutes the variant was stored with no consequence or exon although VEP gives both in seconds without the plugin. VEP's session no longer retries a read timeout (it still retries 429 and 5xx), and a query that times out with SpliceAI is asked once more without it.
+
 ### Phenotype Extraction + HPO Linking
 
 Links phenotypes to HPO ontology terms. Phenotype extraction is queued per patient when their demographics completes, for every patient but those it marked Unaffected (a curator can still queue it for anyone); HPO linking follows for every phenotype the run produced that the HPO link cache did not already link, whatever the patient's variants (it used to wait for a variant occurrence, which saved ~15 calls a paper and left a manual phenotype run linking nothing)
