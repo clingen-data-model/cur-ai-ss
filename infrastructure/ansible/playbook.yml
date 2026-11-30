@@ -175,6 +175,9 @@
           # OpenCV dependencies (required by docling for table extraction)
           - libgl1
           - libglib2.0-0
+          # The CLI for inspecting the database on the box (the dev-database skill);
+          # Ubuntu ships only the library.
+          - sqlite3
         state: present
 
     # --- Swap ---

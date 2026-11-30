@@ -5,7 +5,7 @@ description: How to SSH to the dev-caa VM and inspect or modify its SQLite datab
 
 # Dev Database Skill
 
-The development instance runs on the GCE VM `dev-caa` (zone `us-east4-a`, project `clingen-caa`), serving https://gene-curation-ai.app.
+The development instance runs on the GCE VM `dev-caa-2` (zone `us-east4-a`, project `clingen-caa`), serving https://gene-curation-ai.app.
 
 ## Layout on the VM
 
@@ -19,9 +19,9 @@ The development instance runs on the GCE VM `dev-caa` (zone `us-east4-a`, projec
 ## SSH
 
 ```bash
-gcloud compute ssh dev-caa --zone us-east4-a --project clingen-caa
+gcloud compute ssh dev-caa-2 --zone us-east4-a --project clingen-caa
 # or one-off commands:
-gcloud compute ssh dev-caa --zone us-east4-a --project clingen-caa --command '<cmd>'
+gcloud compute ssh dev-caa-2 --zone us-east4-a --project clingen-caa --command '<cmd>'
 ```
 
 ## Querying the database
