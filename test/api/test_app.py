@@ -4003,15 +4003,64 @@ def test_hpo_linking_prompt_carries_an_inherited_note_last(db_session, seeded_pa
     db_session.commit()
 
     with (
+        patch('lib.tasks.handlers.paper_text', return_value='paper'),
         patch('lib.tasks.handlers.candidate_terms', return_value=[]),
         patch('lib.tasks.handlers.Runner.run', side_effect=RuntimeError('stop')) as run,
     ):
         with pytest.raises(RuntimeError):
             asyncio.run(handle_hpo_linking(task.id))
 
-    message = _first_message(run)
-    assert message.endswith('\nOnset was in infancy.')
-    assert 'supplied to Phenotype Extraction' in message
+    note = run.call_args.args[1][-1]['content']
+    assert note.endswith('\nOnset was in infancy.')
+    assert 'supplied to Phenotype Extraction' in note
+
+
+def test_hpo_linking_reads_the_phenotype_against_the_paper(db_session, seeded_paper):
+    """The linker gets the paper, its instructions, then the phenotype with
+    the passages it came from and its qualifiers: from the concept label
+    alone its links were too literal. Paper first and instructions second so
+    both are prompt-cache prefixes the paper's other HPO runs read."""
+    from lib.agents.hpo_linking_agent import HPO_LINKING_AGENT_INSTRUCTIONS
+    from lib.tasks.handlers import handle_hpo_linking
+
+    patient = _seed_patient(db_session, seeded_paper, 'Proband II-1')
+    phenotype = PhenotypeDB(
+        paper_id=seeded_paper.id,
+        patient_id=patient.id,
+        concept='Hypoplasia',
+        concept_evidence=dict(
+            value='Hypoplasia',
+            reasoning='stated for the proband',
+            citations=[dict(anchor='paragraph-4', quote='a thin corpus callosum')],
+        ),
+        location='corpus callosum',
+    )
+    db_session.add(phenotype)
+    db_session.flush()
+    task = TaskDB(
+        paper_id=seeded_paper.id,
+        type=TaskType.HPO_LINKING,
+        phenotype_id=phenotype.id,
+        status=TaskStatus.RUNNING,
+    )
+    db_session.add(task)
+    db_session.commit()
+
+    with (
+        patch('lib.tasks.handlers.paper_text', return_value='THE PAPER BODY'),
+        patch('lib.tasks.handlers.candidate_terms', return_value=[]),
+        patch('lib.tasks.handlers.Runner.run', side_effect=RuntimeError('stop')) as run,
+    ):
+        with pytest.raises(RuntimeError):
+            asyncio.run(handle_hpo_linking(task.id))
+
+    paper, instructions, data = [item['content'] for item in run.call_args.args[1]]
+    assert 'THE PAPER BODY' in paper
+    assert instructions == HPO_LINKING_AGENT_INSTRUCTIONS
+    assert '"individual": "Proband II-1"' in data
+    assert '"concept_citations": "a thin corpus callosum (paragraph-4)"' in data
+    assert '"concept_basis": "stated for the proband"' in data
+    assert '"location": "corpus callosum"' in data
 
 
 def test_hpo_linking_stores_the_link_after_its_first_session_closed(
@@ -4042,6 +4091,7 @@ def test_hpo_linking_stores_the_link_after_its_first_session_closed(
         value=HPOTerm(id='HP:0001250', name='Seizure'), reasoning='exact match'
     )
     with (
+        patch('lib.tasks.handlers.paper_text', return_value='paper'),
         patch('lib.tasks.handlers.candidate_terms', return_value=[]),
         patch('lib.tasks.handlers.Runner.run', return_value=result),
         patch('lib.tasks.handlers.remember_hpo_link'),

@@ -716,17 +716,30 @@ def test_a_diagnosis_that_names_a_finding_is_a_phenotype():
     assert 'When you cannot tell whether a diagnosis names a finding' in prompt
 
 
-def test_hpo_prompt_takes_numbers_only_from_the_concept_or_hpo():
+def test_hpo_prompt_takes_numbers_only_from_the_paper_or_hpo():
     """The HPO linker had cited reference ranges and grading scales of its own
     (a hearing band HPO puts elsewhere, a lipid 'cutoff' HPO does not have)
-    and given a bare lab value a direction the concept never stated."""
+    and given a bare lab value a direction the concept never stated. Since it
+    reads the paper (2026-11-30), a range or direction the paper gives counts;
+    one from memory still does not."""
     hpo = HPO_LINKING_AGENT_INSTRUCTIONS
-    assert 'never from memory' in hpo
-    assert 'A bare value ("<analyte> <number> <unit>") states none' in hpo
+    assert 'never\nfrom memory' in hpo
+    assert 'a reference range the paper itself gives may be used' in hpo
+    assert 'A bare value ("<analyte> <number> <unit>") the paper gives' in hpo
     assert "with a mismatch flag naming the value and\n  HPO's range" in hpo
     assert 'definition, comment (str or null)' in hpo
-    assert 'a bare measured value whose direction the concept does not' in hpo
+    assert 'a bare measured value whose direction the paper does not' in hpo
     assert 'outside the numeric range HPO defines for the term' in hpo
+
+
+def test_hpo_prompt_reads_the_concept_against_the_paper():
+    """Linked from the concept label alone, links were too literal; the
+    linker now reads the cited passages, but links only this phenotype."""
+    hpo = HPO_LINKING_AGENT_INSTRUCTIONS
+    assert "Link the finding the paper describes, not the label's literal words" in hpo
+    assert 'Do not link other\nfindings the paper reports' in hpo
+    assert 'concept_citations (str)' in hpo
+    assert 'onset, location, severity, modifier' in hpo
 
 
 def test_phenotype_prompt_names_a_measured_finding_in_words():

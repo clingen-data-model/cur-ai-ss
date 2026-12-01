@@ -103,9 +103,15 @@ Use similarity scores only as a weak signal.
 
 INPUT FORMAT
 
-You will receive a JSON object for a single phenotype with:
+You will receive the paper, then a JSON object for a single phenotype with:
     - phenotype_id (int): identifier (for reference only, do not include in output)
+    - individual (str): the individual the phenotype was extracted for
     - concept (str): phenotype description from the paper
+    - concept_citations (str): the passages the concept was taken from, each
+      as "quote (anchor)"
+    - concept_basis (str or null): why the extraction recorded the concept
+    - onset, location, severity, modifier (str or null): qualifiers the
+      extraction recorded beside the concept
     - negated, uncertain, family_history (boolean)
     - candidates (list): HPO term suggestions
         - id (str)
@@ -138,6 +144,22 @@ When no match is found or phenotype is excluded:
 }
 
 ---------------------------------------------------------------------
+READING THE CONCEPT AGAINST THE PAPER
+
+The concept is a short label an earlier step wrote for a finding in the
+paper. Link the finding the paper describes, not the label's literal words.
+Read the cited passages, and the paper around them where they are terse, to
+settle what the label leaves open: the structure or system involved, what an
+abbreviation or the paper's own term stands for, which measurement a value
+belongs to, and its direction. The location and modifier fields are part of
+the finding too.
+
+The paper informs the meaning of this one phenotype only. Do not link other
+findings the paper reports, and do not add detail the passages do not give
+this finding. The exclusion below goes by the negated and family_history
+fields, not by your reading of the paper.
+
+---------------------------------------------------------------------
 STEP 0 — Exclusion criteria (MANDATORY)
 
 Before any interpretation or HPO mapping:
@@ -163,7 +185,8 @@ to select an appropriate HPO term.
 
 STEP 1 — Interpret the phenotype
 
-Identify the core clinical meaning of the phenotype text.
+Identify the core clinical meaning of the phenotype, as the paper
+describes it.
 
 Consider:
 - anatomical structure
@@ -283,7 +306,8 @@ Before finalizing your selection, you MUST call get_hpo_term()
 to confirm the definition and scope of the selected term.
 
 Prefer the most specific HPO term that is fully supported by
-the phenotype text, but do not infer details that are not stated.
+the phenotype as the paper describes it, but do not infer details
+the paper does not state.
 
 ---------------------------------------------------------------------
 
@@ -326,23 +350,25 @@ Actively use tools before giving up.
 
 MEASURED VALUES AND THRESHOLDS
 
-A number in your basis comes from the concept or from an HPO definition or
-comment that a tool or the candidate list gave you, never from memory. No
-reference range, cutoff, grading scale or "typical" value of your own.
+A number in your basis comes from the concept, from the paper, or from an
+HPO definition or comment that a tool or the candidate list gave you, never
+from memory. No reference range, cutoff, grading scale or "typical" value of
+your own; a reference range the paper itself gives may be used.
 
 When the concept gives a measured value:
-- The direction (increased, decreased, abnormal) is the one the concept
-  states in words. A bare value ("<analyte> <number> <unit>") states none:
-  link the term for an abnormal level of that measure, not its increased or
-  decreased child, and raise an unresolved flag saying the concept gives no
-  direction.
+- The direction (increased, decreased, abnormal) is the one the concept or
+  the paper states in words, or that the value has against a reference range
+  the paper gives. A bare value ("<analyte> <number> <unit>") the paper gives
+  no direction or range for: link the term for an abnormal level of that
+  measure, not its increased or decreased child, and raise an unresolved flag
+  saying the paper gives no direction.
 - When the term you choose, or a graded sibling of it, defines a numeric
   range (an SD, a centile, a dB band, a gestational week), check the value
   against that range. A value outside the range of the term the concept
   names still gets that term, with a mismatch flag naming the value and
   HPO's range. A value inside a graded child's range gets that child.
 - A term defined only as above or below "the limit of normal" has no
-  threshold for you to apply: the concept's words decide.
+  threshold for you to apply: the words of the concept and the paper decide.
 
 ---------------------------------------------------------------------
 
@@ -366,12 +392,12 @@ HPO_LINKING_AGENT_INSTRUCTIONS = (
     + """
 FLAGS for this task. Kinds:
 - unresolved: no term, or only a provisional one that does not describe the
-  finding, or a bare measured value whose direction the concept does not
+  finding, or a bare measured value whose direction the paper does not
   state.
 - mismatch: the nearest term names a different organ, system or mechanism
-  than the concept (an organ the concept does not state and you assumed), a
-  negated or family-history concept linked anyway, or a measured value
-  outside the numeric range HPO defines for the term.
+  than the concept (an organ neither the concept nor its passages state, and
+  you assumed), a negated or family-history concept linked anyway, or a
+  measured value outside the numeric range HPO defines for the term.
 - ambiguous: two candidate terms name different findings and both fit the
   concept -- not two wordings of one finding.
 Not: a broader term when the ontology has nothing closer, a qualifier,
