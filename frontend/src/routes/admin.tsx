@@ -4,6 +4,10 @@
  * off), so the action grants more rather than setting a number: a grant can
  * never take away uploads someone had. There is no unlimited.
  *
+ * A pending account (a sign-up not yet let in) shows what its owner said they
+ * want the tool for and an Activate button, which emails them a temporary
+ * password. The password goes only into that email; the admin never sees it.
+ *
  * The page is only linked for admins, but the server is what enforces it:
  * every endpoint behind it answers 403 to anyone else.
  */
@@ -11,10 +15,21 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
+  activateUserAccountAdminUsersUserIdActivatePost,
   grantPapersAdminUsersUserIdPaperGrantPost,
   listUsersForAdminAdminUsersGet,
 } from '@/api/generated'
 import type { UserAdminResp } from '@/api/generated/types.gen'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -40,6 +55,53 @@ function displayName(user: UserAdminResp): string {
 
 function uploads(count: number): string {
   return `${count} upload${count !== 1 ? 's' : ''}`
+}
+
+/** Lets a pending account in, after a confirmation: it emails its owner. */
+function ActivateButton({ user }: { user: UserAdminResp }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+
+  const activate = useMutation({
+    mutationFn: () =>
+      activateUserAccountAdminUsersUserIdActivatePost({
+        path: { user_id: user.id },
+        throwOnError: true,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: USERS_KEY })
+      setOpen(false)
+      toast.success(`Activated ${displayName(user)}; their password is on its way to ${user.email}.`)
+    },
+    // The server says why: already active, email not configured, or the send
+    // failed -- in the last two the account is still pending.
+    onError: (err) => toast.error(errorDetail(err, 'Could not activate the account.')),
+  })
+
+  return (
+    <>
+      <Button size="sm" onClick={() => setOpen(true)}>
+        Activate
+      </Button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Activate {displayName(user)}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They will be emailed a temporary password at {user.email} and can sign in right
+              away.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel variant="outline">Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={activate.isPending} onClick={() => activate.mutate()}>
+              {activate.isPending ? 'Activating…' : 'Activate and email'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
 }
 
 function UserRow({ user }: { user: UserAdminResp }) {
@@ -74,11 +136,17 @@ function UserRow({ user }: { user: UserAdminResp }) {
       <TableCell>
         <p className="font-medium leading-tight">{displayName(user)}</p>
         <p className="text-xs text-muted-foreground">{user.email}</p>
+        {!user.is_active && user.description_of_use_case && (
+          <p className="mt-1 max-w-md text-xs italic text-muted-foreground">
+            “{user.description_of_use_case}”
+          </p>
+        )}
       </TableCell>
       <TableCell>
-        <div className="flex gap-1">
+        <div className="flex items-center gap-2">
           {!user.is_active && <Badge variant="outline">Pending</Badge>}
           {user.is_admin && <Badge variant="secondary">Admin</Badge>}
+          {!user.is_active && <ActivateButton user={user} />}
         </div>
       </TableCell>
       <TableCell className="tabular-nums">{uploads(user.max_papers)}</TableCell>
@@ -135,7 +203,8 @@ export function AdminPage() {
       <div>
         <h1 className="text-2xl font-semibold">Admin</h1>
         <p className="text-sm text-muted-foreground">
-          Paper uploads each account has left. Add grants that many more.
+          Paper uploads each account has left. Add grants that many more. A pending account is a
+          sign-up waiting to be let in: Activate emails its owner a temporary password.
         </p>
       </div>
       {usersQuery.isLoading && <Spinner />}

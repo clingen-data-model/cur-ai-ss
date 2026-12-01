@@ -315,14 +315,19 @@ header documents every variable and the one-time Secret Manager setup.
 
 ### Accounts
 
-A sign-up waits until it is activated on the VM with
-`uv run python -m lib.bin.activate_user <email>`, which emails a temporary password.
+A sign-up waits until an admin activates it: on the **Admin** page a pending account
+shows what its owner wants the tool for and an **Activate** button, which emails them a
+temporary password (the admin never sees it). If the email cannot be sent, or SMTP is not
+configured, the account stays pending.
 Each account has a paper upload allowance (`users.max_papers`): uploads left, not a
 lifetime cap. It starts at 10, each upload takes one off, and there is no unlimited.
 Admins raise it on the **Admin** page (`/admin`, linked in the header for admins
 only), which lists every account; **Add** grants more uploads (at most 1,000 at a
 time). Each grant is logged by the API. Nothing in the app makes someone an
-admin; set `users.is_admin` on the VM's database.
+admin: set `users.is_admin` on an active account in the VM's database. A new deployment
+with no admin gets its first with `uv run python -m lib.bin.bootstrap_admin <email>` on
+the VM, for an account that has signed up: it activates it (emailing the password) and
+makes it an admin, and refuses once any admin exists.
 
 ### PDF parsing on a GPU
 

@@ -3,6 +3,7 @@ import json
 import logging
 import secrets
 import shutil
+import smtplib
 import time
 import traceback
 from collections import defaultdict
@@ -69,6 +70,7 @@ from lib.api.phenotype_edits import (
     relink_phenotype,
     remove_phenotype,
 )
+from lib.core.accounts import ActivationError, activate_account
 from lib.core.agents_init import init_agents_sdk
 from lib.core.environment import env
 from lib.core.logging import setup_logging
@@ -742,6 +744,37 @@ def grant_papers(
         user_id,
         user.max_papers,
     )
+    return user
+
+
+@app.post(
+    '/admin/users/{user_id}/activate', response_model=UserAdminResp, tags=['admin']
+)
+def activate_user_account(
+    user_id: int,
+    session: Session = Depends(get_session),
+    admin: UserDB = Depends(get_current_admin),
+) -> Any:
+    """Activate a pending account and email its owner a temporary password.
+
+    The password goes only into the email; the response is the account row,
+    so the admin never sees it. The email is sent before the row changes, so
+    a failed send leaves the account pending, to be activated again.
+    """
+    user = _user_for_admin(session, user_id)
+    try:
+        activate_account(user)
+    except ActivationError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.exception('Activation email to user %s failed', user_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail='The activation email could not be sent; the account is '
+            'still pending',
+        ) from exc
+    session.flush()
+    logger.info('Admin %s activated user %s', admin.id, user_id)
     return user
 
 

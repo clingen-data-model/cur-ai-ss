@@ -165,6 +165,9 @@ class UserAdminResp(BaseModel):
     last_name: str
     is_active: bool
     is_admin: bool
+    # What they said at sign-up they want the tool for: what an admin reads
+    # before activating a pending account.
+    description_of_use_case: str
     # Uploads the user has left (see UserDB.max_papers).
     max_papers: int
 
