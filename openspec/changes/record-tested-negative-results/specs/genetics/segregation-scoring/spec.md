@@ -2,60 +2,42 @@
 
 ## Purpose
 
-How a family member's genotype for a segregating variant is determined, and how each genotype counts toward segregation, the LOD estimate and non-segregation under the ClinGen SOP.
+How each family member's genotype for a segregating variant is determined, and how it counts toward segregation, the LOD and non-segregation under the ClinGen SOP.
 
 ## ADDED Requirements
 
-### Requirement: Each family member has a genotype for each segregating variant
-Segregation scoring SHALL give each family member one of four genotypes for each segregating variant:
-- tested carrier: a link that names a testing method;
-- untested carrier: a link that names none;
-- tested non-carrier: a tested-negative result;
-- no result: neither.
+### Requirement: Four genotypes per segregating variant
+Each family member SHALL have, per segregating variant, one of: tested carrier (link with a testing method), untested carrier (link without), tested non-carrier (a negative result), or no result. The proband is a tested carrier of their own variants.
 
-The genotype is per variant. The proband counts as a tested carrier of their own variants.
+#### Scenario: Negative for one variant, carrier of another
+- **WHEN** a sibling is negative for one of a compound-het proband's variants and has a tested link to the other
+- **THEN** they are a tested non-carrier of the first and a tested carrier of the second
 
-#### Scenario: Tested negative for one variant, linked to another
-- **WHEN** a sibling has a tested-negative result for one of a compound-heterozygous proband's variants and a tested link to the other
-- **THEN** the sibling is a tested non-carrier of the first variant and a tested carrier of the second
+#### Scenario: No link and no negative
+- **WHEN** a member has neither for a segregating variant
+- **THEN** their genotype is "no result" and never counts as genotyped
 
-#### Scenario: No link and no result
-- **WHEN** a family member has neither a link nor a tested-negative result for a segregating variant
-- **THEN** their genotype for it is "no result", and it is never counted as genotyped
+### Requirement: Recessive counts tested non-carrier siblings
+For Recessive families, unaffected siblings tested and shown not to share the proband's genotype SHALL count as unaffected, including tested non-carriers. Siblings with no result SHALL NOT count.
 
-#### Scenario: A result for a variant that does not segregate
-- **WHEN** a family member has a tested-negative result only for a variant outside the segregating variants
-- **THEN** it does not change their genotype for any segregating variant
+#### Scenario: Sibling tested negative
+- **WHEN** an unaffected sister of a homozygous proband is a tested non-carrier
+- **THEN** she counts in the LOD's 0.75 term
 
-### Requirement: Recessive scoring counts tested non-carrier unaffected siblings
-For a Recessive family, the unaffected count SHALL include each unaffected sibling of the proband who was tested and shown not to share the proband's genotype. That covers a tested carrier of only one of the variants, and a tested non-carrier of a variant the proband is homozygous for or of both of a compound-heterozygous proband's variants. Siblings with "no result" stay uncounted.
+### Requirement: Dominant counting is unchanged
+For Dominant and X-linked families, tested non-carriers SHALL NOT change the segregation count.
 
-#### Scenario: Homozygous proband, sibling tested negative
-- **WHEN** the proband is homozygous and an unaffected sister is a tested non-carrier of the variant
-- **THEN** she counts as unaffected, and the LOD includes her in the 0.75 term
+#### Scenario: Unaffected non-carrier in a dominant family
+- **WHEN** an unaffected relative is a tested non-carrier
+- **THEN** the count and LOD are as if they had no result
 
-#### Scenario: Untested unaffected sibling
-- **WHEN** an unaffected brother has no result for the proband's variant
-- **THEN** he is not counted, as before
+### Requirement: An affected tested non-carrier is a non-segregation
+An affected tested non-carrier of a segregating variant SHALL fail the family's minimum criteria, unless Segregation Evidence Extraction finds the paper explains it; then the family SHALL NOT fail for them and a flag SHALL record the explanation.
 
-### Requirement: Dominant and X-linked counting ignores tested non-carriers
-For Dominant and X-linked families, segregation counting SHALL be unchanged: tested non-carriers SHALL NOT add to or subtract from the segregation count.
+#### Scenario: Unexplained
+- **WHEN** an affected aunt is a tested non-carrier and the paper gives no explanation
+- **THEN** the family fails its minimum, and the basis names her
 
-#### Scenario: Unaffected tested non-carrier in a dominant family
-- **WHEN** an unaffected relative in a Dominant family is a tested non-carrier
-- **THEN** the segregation count and LOD are the same as when they have no result
-
-### Requirement: An affected tested non-carrier is a non-segregation unless the paper explains it
-An affected family member who is a tested non-carrier of a segregating variant SHALL be treated as a non-segregation that fails the family's minimum criteria. The exception is when Segregation Evidence Extraction finds that the paper explains it, for example as a phenocopy or second diagnosis. In that case it SHALL NOT fail the family, and a flag SHALL record the explanation.
-
-#### Scenario: Unexplained affected non-carrier
-- **WHEN** an affected aunt is a tested non-carrier of the proband's variant and the paper gives no explanation
-- **THEN** the family fails its minimum criteria for the non-segregation, and the basis names her
-
-#### Scenario: Explained affected non-carrier
-- **WHEN** an affected aunt is a tested non-carrier and the paper attributes her disease to a different cause
-- **THEN** the family is not failed for her, and an ambiguous flag names her and the explanation
-
-#### Scenario: Published LOD with an affected non-carrier
-- **WHEN** a family has a published LOD and an unexplained affected tested non-carrier
-- **THEN** the family fails its minimum criteria, as an unexplained non-segregation does today
+#### Scenario: Explained
+- **WHEN** the paper attributes her disease to another cause
+- **THEN** the family does not fail for her, and an ambiguous flag names her
