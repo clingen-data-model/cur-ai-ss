@@ -1274,3 +1274,75 @@ def test_single_review_assignee_becomes_the_assignee_set(monkeypatch, tmp_path):
             ).all()
         )
     assert rows == {assigned_id: user_id, unassigned_id: None}
+
+
+def test_unlimited_paper_allowance_becomes_the_default_count(monkeypatch, tmp_path):
+    """b8e4d2f6a1c3 makes users.max_papers NOT NULL, which rebuilds users. A
+    NULL (unlimited) allowance becomes 10, a count is kept, and a review
+    assignment -- paper_review_assignees references users ON DELETE CASCADE --
+    survives the rebuild."""
+    from lib.models.paper import PaperDB
+    from lib.models.user import UserDB
+
+    monkeypatch.setattr(db.env, 'CAA_ROOT', str(tmp_path))
+    monkeypatch.setattr(db.env, 'SQLLITE_DIR', '')
+    monkeypatch.setattr(db, '_engine', None)
+    monkeypatch.setattr(db, '_session_factory', None)
+
+    repo_root = Path(__file__).resolve().parents[2]
+    cfg = Config(str(repo_root / 'alembic.ini'))
+    command.upgrade(cfg, 'f7c2a9e4b1d6')
+
+    engine = db.get_engine()
+    with engine.begin() as connection:
+        unlimited_id = connection.execute(
+            text(
+                'INSERT INTO users (email, hashed_password, first_name, last_name, '
+                "max_papers) VALUES ('u@example.com', 'x', 'Un', 'Limited', NULL) "
+                'RETURNING id'
+            )
+        ).scalar_one()
+        counted_id = connection.execute(
+            text(
+                'INSERT INTO users (email, hashed_password, first_name, last_name, '
+                "max_papers) VALUES ('c@example.com', 'x', 'Co', 'Unted', 3) "
+                'RETURNING id'
+            )
+        ).scalar_one()
+        gene_id = connection.execute(
+            text("INSERT INTO genes (symbol) VALUES ('TESTGENE') RETURNING id")
+        ).scalar_one()
+        paper_id = connection.execute(
+            text(
+                'INSERT INTO papers (gene_id, content_hash, filename, paper_types) '
+                "VALUES (:gene_id, 'h1', 'f.pdf', '[]') RETURNING id"
+            ),
+            {'gene_id': gene_id},
+        ).scalar_one()
+        connection.execute(
+            text(
+                'INSERT INTO paper_review_assignees (paper_id, user_id) '
+                'VALUES (:paper_id, :user_id)'
+            ),
+            {'paper_id': paper_id, 'user_id': counted_id},
+        )
+
+    command.upgrade(cfg, 'head')
+    command.upgrade(cfg, 'head')  # a clean no-op: alembic_version landed
+
+    with Session(engine) as session:
+        assert session.get(UserDB, unlimited_id).max_papers == 10
+        assert session.get(UserDB, counted_id).max_papers == 3
+        paper = session.get(PaperDB, paper_id)
+        assert [user.id for user in paper.review_assignees] == [counted_id]
+
+    with engine.begin() as connection:
+        try:
+            connection.execute(
+                text('UPDATE users SET max_papers = NULL WHERE id = :id'),
+                {'id': counted_id},
+            )
+        except Exception as error:
+            assert 'NOT NULL' in str(error)
+        else:
+            raise AssertionError('max_papers accepted NULL')

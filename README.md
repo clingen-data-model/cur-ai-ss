@@ -313,6 +313,17 @@ Deploy a specific ref with `-e git_version=<ref>`, preview with `--check`, or ru
 `--tags certbot` to touch only TLS and nginx without restarting the app. The playbook
 header documents every variable and the one-time Secret Manager setup.
 
+### Accounts
+
+A sign-up waits until it is activated on the VM with
+`uv run python -m lib.bin.activate_user <email>`, which emails a temporary password.
+Each account has a paper upload allowance (`users.max_papers`): uploads left, not a
+lifetime cap. It starts at 10, each upload takes one off, and there is no unlimited.
+Admins raise it on the **Admin** page (`/admin`, linked in the header for admins
+only), which lists every account; **Add** grants more uploads (at most 1,000 at a
+time). Each grant is logged by the API. Nothing in the app makes someone an
+admin; set `users.is_admin` on the VM's database.
+
 ### PDF parsing on a GPU
 
 `infrastructure/terraform/pdf-parsing/` stands up the `pdf-parsing` Cloud Run service (docling-serve

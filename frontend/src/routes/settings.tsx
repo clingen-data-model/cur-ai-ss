@@ -69,11 +69,9 @@ function ProfileCard() {
           <div className="min-w-0">
             {fullName && <p className="font-medium leading-tight">{fullName}</p>}
             <p className="text-sm text-muted-foreground truncate">{user.email}</p>
-            {user.max_papers !== null && user.max_papers !== undefined && (
-              <p className="text-xs text-muted-foreground mt-1">
-                {user.max_papers} paper upload{user.max_papers !== 1 ? 's' : ''} remaining
-              </p>
-            )}
+            <p className="text-xs text-muted-foreground mt-1">
+              {user.max_papers} paper upload{user.max_papers !== 1 ? 's' : ''} remaining
+            </p>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Button

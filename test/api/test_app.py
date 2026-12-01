@@ -90,6 +90,31 @@ def seeded_genes(db_session):
     db_session.flush()
 
 
+def test_an_upload_keeps_a_grant_made_while_it_ran(
+    client, test_pdf, db_session, seeded_genes, test_user
+):
+    """The upload takes one off in SQL. Taken off the value the request had
+    read, it wrote back over an admin's grant committed in between."""
+    test_user.max_papers = 2
+    db_session.flush()
+    # The grant, as another request would commit it: in the table, not in
+    # the upload's already-loaded user.
+    db_session.execute(
+        update(UserDB).where(UserDB.id == test_user.id).values(max_papers=12),
+        execution_options={'synchronize_session': False},
+    )
+
+    response = client.put(
+        '/papers',
+        files={'uploaded_file': ('job-1.pdf', test_pdf, 'application/pdf')},
+        data={'gene_symbol': 'BRCA1'},
+    )
+
+    assert response.status_code == 201
+    db_session.refresh(test_user)
+    assert test_user.max_papers == 11
+
+
 def test_queue_new_paper(client, test_pdf, db_session, seeded_genes):
     count = db_session.scalar(select(func.count(GeneDB.id)))
     assert count == 3

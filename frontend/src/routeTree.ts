@@ -24,6 +24,7 @@ import { LoginPage } from './routes/login'
 import { ExtractionPage } from './routes/papers.$paperId.extraction'
 import { parseExtractionTab, type ExtractionTab } from './lib/extractionTabs'
 import { SettingsPage } from './routes/settings'
+import { AdminPage } from './routes/admin'
 
 const rootRoute = new RootRoute({
   component: RootLayout,
@@ -110,6 +111,12 @@ const settingsRoute = new Route({
   component: SettingsPage,
 })
 
+const adminRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: '/admin',
+  component: AdminPage,
+})
+
 export interface ExtractionSearch {
   /** The open tab. Absent means 'occurrences', the default, which is left
    * out of the URL the same way the index route leaves out its defaults. */
@@ -146,6 +153,7 @@ export const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   settingsRoute,
+  adminRoute,
   papersExtractionRoute,
 ])
 

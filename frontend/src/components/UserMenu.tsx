@@ -1,6 +1,6 @@
 /* Signed-in user controls in the header.
  *
- * The avatar, the upload allowance, and sign-out. Change password used to live
+ * The avatar, the upload allowance, the admin page (for admins), and sign-out. Change password used to live
  * here behind a dialog; it moved to /settings, which the avatar links to.
  *
  * The name and email are deliberately not printed. The avatar stands in for
@@ -25,10 +25,18 @@ export function UserMenu() {
 
   return (
     <div className="flex items-center gap-3 text-white">
-      {user.max_papers !== null && user.max_papers !== undefined && (
-        <p className="text-xs opacity-80 leading-tight">
-          {user.max_papers} paper upload{user.max_papers !== 1 ? 's' : ''} remaining
-        </p>
+      <p className="text-xs opacity-80 leading-tight">
+        {user.max_papers} paper upload{user.max_papers !== 1 ? 's' : ''} remaining
+      </p>
+      {/* The server enforces admin-only; this only keeps the link from
+          curators, who would get a page that says it is not for them. */}
+      {user.is_admin && (
+        <Link
+          to="/admin"
+          className="text-xs opacity-80 hover:opacity-100 hover:underline underline-offset-2"
+        >
+          Admin
+        </Link>
       )}
       <Tooltip>
         <TooltipTrigger
