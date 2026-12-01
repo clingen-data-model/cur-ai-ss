@@ -1,7 +1,14 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, SecretStr, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    computed_field,
+    field_validator,
+)
 from sqlalchemy import Boolean, DateTime, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,7 +31,10 @@ class UserDB(Base):
     description_of_use_case: Mapped[str] = mapped_column(
         String, nullable=False, server_default=''
     )
-    max_papers: Mapped[int | None] = mapped_column(nullable=True, server_default='10')
+    # Uploads left, not a lifetime cap: PUT /papers takes one off per upload
+    # and refuses at 0, and an admin grants more (POST /admin/users/{id}/paper-grant).
+    # There is no unlimited: NULL meant that until migration b8e4d2f6a1c3.
+    max_papers: Mapped[int] = mapped_column(nullable=False, server_default='10')
     # Opt-in: email is intrusive, and existing users never asked for it.
     notify_on_paper_complete: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default='0'
@@ -55,7 +65,7 @@ class UserResp(BaseModel):
     is_active: bool
     is_admin: bool
     description_of_use_case: str
-    max_papers: int | None
+    max_papers: int
     notify_on_paper_complete: bool
     avatar_updated_at: UtcDatetime | None
     updated_at: UtcDatetime
@@ -141,6 +151,35 @@ class UserSettingsUpdateRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     notify_on_paper_complete: bool | None = None
+
+
+class UserAdminResp(BaseModel):
+    """A user as the admin page lists them: identity, account state and the
+    paper upload allowance. Admin-only, like the endpoints that return it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    first_name: str
+    last_name: str
+    is_active: bool
+    is_admin: bool
+    # Uploads the user has left (see UserDB.max_papers).
+    max_papers: int
+
+
+# A grant is a deliberate, bounded step; a typo of an extra zero or two should
+# not hand someone thousands of uploads.
+MAX_PAPER_GRANT = 1000
+
+
+class PaperGrantRequest(BaseModel):
+    """Uploads to add to what a user has left."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    papers: int = Field(ge=1, le=MAX_PAPER_GRANT)
 
 
 class ChangePasswordRequest(BaseModel):

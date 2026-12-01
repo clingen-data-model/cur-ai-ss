@@ -29,7 +29,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select, union
+from sqlalchemy import delete, func, select, union, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
@@ -42,7 +42,11 @@ from lib.agents.chat_agent import (
     build_paper_chat_context,
     make_chat_agent,
 )
-from lib.api.auth import get_current_user, get_current_user_optional
+from lib.api.auth import (
+    get_current_admin,
+    get_current_user,
+    get_current_user_optional,
+)
 from lib.api.db import get_session, session_scope
 from lib.api.direct_edits import CuratorWords, apply_edits, curator_note, propose
 from lib.api.entity_edits import (
@@ -142,6 +146,7 @@ from lib.models import (
     LoginRequest,
     OccurrencePairRequest,
     PaperDB,
+    PaperGrantRequest,
     PaperResetRequest,
     PaperResetResp,
     PaperResp,
@@ -170,6 +175,7 @@ from lib.models import (
     TaskDB,
     TaskTypeCounts,
     TokenResp,
+    UserAdminResp,
     UserCreateRequest,
     UserDB,
     UserResp,
@@ -503,7 +509,7 @@ def put_paper(
         )
     main_content = uploaded_file.file.read()
 
-    if current_user.max_papers is not None and current_user.max_papers <= 0:
+    if current_user.max_papers <= 0:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail='Paper upload limit reached',
@@ -513,8 +519,10 @@ def put_paper(
     paper_db.gene_id = gene.id
     paper_db.filename = uploaded_file.filename or ''
     paper_db.updated_by_user_id = current_user.id
-    if current_user.max_papers is not None:
-        current_user.max_papers -= 1
+    # In SQL, not current_user.max_papers - 1: an admin's grant committed
+    # while this upload ran would otherwise be overwritten by the value this
+    # request read before it.
+    current_user.max_papers = UserDB.max_papers - 1  # type: ignore[assignment]
     session.add(paper_db)
     try:
         # Create initial PDF_PARSING task
@@ -684,6 +692,57 @@ def list_users(
         (UserSummaryResp.model_validate(user) for user in users),
         key=lambda u: u.name.lower(),
     )
+
+
+def _user_for_admin(session: Session, user_id: int) -> UserDB:
+    user = session.get(UserDB, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail='User not found'
+        )
+    return user
+
+
+@app.get('/admin/users', response_model=list[UserAdminResp], tags=['admin'])
+def list_users_for_admin(
+    session: Session = Depends(get_session),
+    _admin: UserDB = Depends(get_current_admin),
+) -> Any:
+    """Every account, active or not, with its upload allowance."""
+    users = session.query(UserDB).all()
+    return sorted(
+        users,
+        key=lambda u: (f'{u.first_name} {u.last_name}'.strip() or u.email).lower(),
+    )
+
+
+@app.post(
+    '/admin/users/{user_id}/paper-grant', response_model=UserAdminResp, tags=['admin']
+)
+def grant_papers(
+    user_id: int,
+    request: PaperGrantRequest,
+    session: Session = Depends(get_session),
+    admin: UserDB = Depends(get_current_admin),
+) -> Any:
+    """Add uploads to what a user has left. A grant adds rather than sets, so
+    it never takes away uploads the user had, and it is applied in SQL so an
+    upload finishing at the same moment is not lost either way."""
+    user = _user_for_admin(session, user_id)
+    session.execute(
+        update(UserDB)
+        .where(UserDB.id == user_id)
+        .values(max_papers=UserDB.max_papers + request.papers)
+    )
+    session.refresh(user)
+    logger.info(
+        'Admin %s granted %s paper uploads to user %s (now %s remaining)',
+        admin.id,
+        request.papers,
+        user_id,
+        user.max_papers,
+    )
+    return user
 
 
 @app.get('/users/{user_id}/avatar')
