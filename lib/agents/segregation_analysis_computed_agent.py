@@ -384,6 +384,43 @@ def choose_semidominant_model(
     )
 
 
+# SOP v12 Figure 6: each row is (lowest LOD, points), highest first. Bands
+# are open at the top -- a LOD gets the row of the highest lower bound it
+# reaches -- so a published LOD between the figure's printed bounds (2.995,
+# between "2-2.99" and "3-4.99") scores. Written as closed ranges, those
+# values matched no row and got 0 points.
+_CANDIDATE_GENE_POINTS = [(5.0, 1.5), (3.0, 1.0), (2.0, 0.5)]
+_EXOME_POINTS = [(5.0, 3.0), (3.0, 2.0), (2.0, 1.0)]
+
+
+def points(
+    lod_score: float, sequencing_methodology: str, meets_minimum_criteria: bool
+) -> dict:
+    """The family's points from its LOD and sequencing methodology (SOP v12,
+    Figure 6). Exome/genome and all-genes-in-region use the exome row;
+    candidate gene and Unknown the candidate-gene row. Below 2, or failing
+    the minimum criteria, is 0."""
+    if not meets_minimum_criteria:
+        return {
+            'points': 0.0,
+            'reasoning': 'Family does not meet minimum criteria',
+        }
+
+    if sequencing_methodology in {
+        SequencingMethodology.ExomeOrGenome.value,
+        SequencingMethodology.AllGenesInRegion.value,
+    }:
+        row = _EXOME_POINTS
+    else:  # CandidateGene, or Unknown: the conservative row
+        row = _CANDIDATE_GENE_POINTS
+
+    pts = next((p for low, p in row if lod_score >= low), 0.0)
+    return {
+        'points': pts,
+        'reasoning': f'LOD {lod_score} → {pts} points using {sequencing_methodology}',
+    }
+
+
 @function_tool
 def assign_points(
     lod_score: float,
@@ -391,46 +428,7 @@ def assign_points(
     meets_minimum_criteria: bool,
 ) -> dict:
     """Assign points based on ClinGen matrix (tool for agent to call)."""
-    if not meets_minimum_criteria:
-        return {
-            'points': 0.0,
-            'reasoning': 'Family does not meet minimum criteria',
-        }
-
-    candidate_gene = {
-        (0, 1.99): 0.0,
-        (2, 2.99): 0.5,
-        (3, 4.99): 1.0,
-        (5, float('inf')): 1.5,
-    }
-
-    exome = {
-        (0, 1.99): 0.0,
-        (2, 2.99): 1.0,
-        (3, 4.99): 2.0,
-        (5, float('inf')): 3.0,
-    }
-
-    if sequencing_methodology in {
-        SequencingMethodology.ExomeOrGenome.value,
-        SequencingMethodology.AllGenesInRegion.value,
-    }:
-        matrix = exome
-    elif sequencing_methodology == SequencingMethodology.CandidateGene.value:
-        matrix = candidate_gene
-    else:  # Unknown
-        matrix = candidate_gene
-
-    points = 0.0
-    for (low, high), pts in matrix.items():
-        if low <= lod_score <= high:
-            points = pts
-            break
-
-    return {
-        'points': points,
-        'reasoning': f'LOD {lod_score} → {points} points using {sequencing_methodology}',
-    }
+    return points(lod_score, sequencing_methodology, meets_minimum_criteria)
 
 
 SEGREGATION_ANALYSIS_COMPUTED_INSTRUCTIONS = """
