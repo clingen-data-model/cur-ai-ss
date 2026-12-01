@@ -80,7 +80,7 @@ Every value is defined in the prompt (`TESTING_METHOD_DEFINITIONS`). The enum mi
 
    The broadest-wins order is Exome/Genome, then Linkage Region, then Candidate Gene, then Unknown (`_METHODOLOGY_BREADTH`). Relatives confirmed by Sanger therefore can't pull an exome proband down to Candidate Gene.
 
-**`assign_points`** then takes the LOD and the methodology to the SOP points table. Points are per family.
+**`assign_points`** then takes the LOD and the methodology to the SOP points table (Figure 6). Points are per family. A LOD gets the row of the highest lower bound it reaches (2, 3, 5): the figure prints its rows as 2-2.99 and 3-4.99, and a published LOD is not rounded, so one in between (2.995) matched no row and scored 0 until 2026-12-01.
 
 ## Known differences from the SOP
 

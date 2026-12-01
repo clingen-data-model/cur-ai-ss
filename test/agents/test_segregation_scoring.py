@@ -6,10 +6,12 @@ import pytest
 from lib.agents.segregation_analysis_computed_agent import (
     lod_score,
     minimum_criteria,
+    points,
     scoring_method,
     semidominant_model,
 )
 from lib.models import PatientVariantOccurrenceDB
+from lib.models.segregation_analysis import SequencingMethodology
 from lib.tasks.handlers import segregation_basis, segregation_genotype
 
 
@@ -234,3 +236,49 @@ def test_semidominant_takes_the_higher_lod_when_both_qualify() -> None:
     # AD 8 segregations = 2.41 vs AR 3 affected = 1.2.
     assert _semi(ad_segregation_count=4, ar_affected_count=4) == 'Recessive'
     assert _semi(ad_segregation_count=8, ar_affected_count=3) == 'Dominant'
+
+
+@pytest.mark.parametrize(
+    ('lod', 'exome', 'candidate'),
+    [
+        (1.99, 0.0, 0.0),
+        (2.0, 1.0, 0.5),
+        (2.99, 1.0, 0.5),
+        (3.0, 2.0, 1.0),
+        (4.99, 2.0, 1.0),
+        (5.0, 3.0, 1.5),
+        (12.4, 3.0, 1.5),
+        (-1.2, 0.0, 0.0),
+    ],
+)
+def test_points_follow_figure_6(lod, exome, candidate) -> None:
+    assert (
+        points(lod, SequencingMethodology.ExomeOrGenome.value, True)['points'] == exome
+    )
+    assert (
+        points(lod, SequencingMethodology.AllGenesInRegion.value, True)['points']
+        == exome
+    )
+    assert (
+        points(lod, SequencingMethodology.CandidateGene.value, True)['points']
+        == candidate
+    )
+    assert points(lod, SequencingMethodology.Unknown.value, True)['points'] == candidate
+
+
+@pytest.mark.parametrize(
+    ('lod', 'expected'), [(1.995, 0.0), (2.995, 1.0), (4.996, 2.0)]
+)
+def test_a_published_lod_between_the_printed_bounds_scores(lod, expected) -> None:
+    """Figure 6 prints its rows as 2-2.99, 3-4.99: a published LOD is not
+    rounded, and one between those bounds matched no row and scored 0."""
+    assert (
+        points(lod, SequencingMethodology.ExomeOrGenome.value, True)['points']
+        == expected
+    )
+
+
+def test_failing_the_minimum_is_zero_points() -> None:
+    assert (
+        points(6.0, SequencingMethodology.ExomeOrGenome.value, False)['points'] == 0.0
+    )
