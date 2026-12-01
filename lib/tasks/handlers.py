@@ -2193,13 +2193,29 @@ async def handle_hpo_linking(task_id: int) -> None:
 
         candidates = candidate_terms(str(phenotype_row.concept))
 
+        paper = session.get(PaperDB, paper_id)
+        supplement_format = paper.supplement_format if paper else None
+        gene_symbol = paper.gene.symbol if paper else None
+
         # Everything the rest of the handler needs from the row is copied out
         # here: the session commits on exit and expires the row, so reading
         # an attribute of it later raises DetachedInstanceError.
         patient_id = phenotype_row.patient_id
+        patient_row = phenotype_row.patient
+        evidence = phenotype_row.concept_evidence or {}
+        # The concept is a short label; the linker reads it against the paper,
+        # starting from the passages it was taken from. Linked from the label
+        # alone, it was too literal (curator reports, 2026-11-30).
         phenotype_data = {
             'phenotype_id': phenotype_row.id,
+            'individual': patient_row.identifier if patient_row else None,
             'concept': phenotype_row.concept,
+            'concept_citations': cited_text(evidence),
+            'concept_basis': evidence.get('reasoning'),
+            'onset': phenotype_row.onset,
+            'location': phenotype_row.location,
+            'severity': phenotype_row.severity,
+            'modifier': phenotype_row.modifier,
             'negated': phenotype_row.negated,
             'uncertain': phenotype_row.uncertain,
             'family_history': phenotype_row.family_history,
@@ -2215,11 +2231,18 @@ async def handle_hpo_linking(task_id: int) -> None:
         # Follow-up: agent has context from conversation
         message: AgentInput = build_followup_prompt(additional_context, task_data)
     else:
-        # Initial query: build full message with phenotype data + instructions.
-        # A follow-up lands here too when there is no conversation to follow
-        # up on -- a link reused from the HPO link cache never ran the agent.
+        # Initial query: the paper, the instructions, then the phenotype, so
+        # the paper block and instructions are written to the prompt cache by
+        # the paper's first HPO Linking run and read by the rest (the fan-out
+        # gate runs that first one alone). A follow-up lands here too when
+        # there is no conversation to follow up on -- a link reused from the
+        # HPO link cache never ran the agent.
         await agent_sess.clear_session()
-        message = f'{task_data}\n\n{HPO_LINKING_AGENT_INSTRUCTIONS}'
+        message = paper_input(
+            format_paper_context(paper_text(paper_id, supplement_format), gene_symbol),
+            HPO_LINKING_AGENT_INSTRUCTIONS,
+            task_data,
+        )
         message = with_curator_note(message, additional_context, context_origin)
 
     try:
