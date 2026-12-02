@@ -1,3 +1,4 @@
+import threading
 import time
 from collections import defaultdict, namedtuple
 from pathlib import Path
@@ -13,6 +14,10 @@ from lib.models import HpoCandidate
 _ontology: hpotk.Ontology | None = None
 # Lazy-loaded name/synonym -> HPO id lookup, built from the ontology above
 _term_lookup: defaultdict[str, list[hpotk.model._term_id.DefaultTermId]] | None = None
+# The API builds the lookup in a background thread as it starts, so a search
+# can arrive while it is building; the lock makes the search wait for that
+# build rather than run a second one beside it.
+_term_lookup_lock = threading.Lock()
 
 MAX_AGE_S = 7 * 24 * 60 * 60  # 7 days
 
@@ -123,7 +128,9 @@ def get_term_lookup() -> defaultdict[str, list[hpotk.model._term_id.DefaultTermI
     search, not just the first one per process."""
     global _term_lookup
     if _term_lookup is None:
-        _term_lookup = build_term_lookup()
+        with _term_lookup_lock:
+            if _term_lookup is None:
+                _term_lookup = build_term_lookup()
     return _term_lookup
 
 

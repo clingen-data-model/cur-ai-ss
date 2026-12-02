@@ -4704,7 +4704,7 @@ def test_the_models_edits_become_a_proposal_to_confirm(
             **extra,
         }
 
-    with patch('lib.api.app.paper_citation_texts', return_value=texts):
+    with patch('lib.tasks.handlers.paper_citation_texts', return_value=texts):
         # A quote the curator did not give, an HPO term and a relink: each
         # is told to the curator, and nothing is proposed.
         refused = _chat_reply(
