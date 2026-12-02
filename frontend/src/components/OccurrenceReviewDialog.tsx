@@ -320,6 +320,7 @@ function StepDetail({
 export function OccurrenceReviewDialog({
   paperId,
   rows,
+  probandsOnly = false,
   flags,
   open,
   onOpenChange,
@@ -328,6 +329,8 @@ export function OccurrenceReviewDialog({
 }: {
   paperId: number
   rows: OccurrenceRow[]
+  /** The rows are the probands' alone (the table's Proband only switch). */
+  probandsOnly?: boolean
   flags: FlagIndex
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -618,7 +621,7 @@ export function OccurrenceReviewDialog({
     >
       <DialogContent className="flex h-[92vh] w-[96vw] max-w-none flex-col gap-0 p-0 sm:max-w-[96vw]">
         <div className="flex items-center justify-between gap-4 border-b px-4 py-3 pr-12">
-          <DialogTitle>Occurrence review</DialogTitle>
+          <DialogTitle>{probandsOnly ? 'Proband review' : 'Occurrence review'}</DialogTitle>
           <span className="text-sm text-muted-foreground">
             {accepted} of {ordered.length} accepted
           </span>
@@ -675,7 +678,9 @@ export function OccurrenceReviewDialog({
                   {current ? (
                     <StepDetail paperId={paperId} step={current} flags={flags} showFamily={severalFamilies} />
                   ) : (
-                    <p className="text-sm text-muted-foreground">No occurrences left to review.</p>
+                    <p className="text-sm text-muted-foreground">
+                      No {probandsOnly ? 'proband occurrences' : 'occurrences'} left to review.
+                    </p>
                   )}
                 </div>
                 <KeyLegend

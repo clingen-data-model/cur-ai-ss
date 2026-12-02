@@ -183,6 +183,10 @@ export function OccurrencesTab({
     () => (probandOnly ? tableRows.filter((row) => isProbandRow(row.lines[0])) : tableRows),
     [tableRows, probandOnly],
   )
+  // The review walks what the table shows: the probands' occurrences alone
+  // while the switch is on.
+  const reviewRows = useMemo(() => (probandOnly ? rows.filter(isProbandRow) : rows), [rows, probandOnly])
+  const reviewed = reviewRows.filter((r) => r.occurrence.reviewed_at).length
 
   const openId = expandedCell?.occurrenceId
   const openView = expandedCell?.view
@@ -469,12 +473,13 @@ export function OccurrencesTab({
         </p>
         <Button size="sm" onClick={() => onReviewOpen(true)} className="gap-2">
           <ListChecks className="h-4 w-4" />
-          Review occurrences ({rows.filter((r) => r.occurrence.reviewed_at).length}/{rows.length})
+          {probandOnly ? 'Review probands' : 'Review occurrences'} ({reviewed}/{reviewRows.length})
         </Button>
       </div>
       <OccurrenceReviewDialog
         paperId={paperId}
-        rows={rows}
+        rows={reviewRows}
+        probandsOnly={probandOnly}
         flags={flags}
         open={reviewOpen}
         onOpenChange={onReviewOpen}
