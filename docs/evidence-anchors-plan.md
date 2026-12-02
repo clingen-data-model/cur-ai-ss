@@ -76,9 +76,10 @@ class Anchor(BaseModel):
     row_boxes: list[list[PageBox]] = []   # tables: one entry per rendered data row (so the row ids are known from
                                           # this file alone); row r <-> grid row r+1, from grid cell bboxes (TOPLEFT,
                                           # displayed frame, mapped like the table box); [] for every row when the
-                                          # grid doesn't have one row per rendered row (common for vision-corrected
-                                          # tables; since 2026-09-30 a vision table with the grid's row count keeps
-                                          # them) => resolve to the table box
+                                          # grid doesn't have one row per rendered row, and always for a vision-
+                                          # corrected table (its rows are not the grid's even when as many: paper
+                                          # 176's Table 1 sat one line low; from 2026-09-30 to 2026-12-02 such a
+                                          # table kept them) => resolve to the table box, the quote narrows in it
 ```
 
 Everything else is derivable and therefore not stored: the kind is the id prefix; a

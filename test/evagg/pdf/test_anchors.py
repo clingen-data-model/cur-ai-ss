@@ -34,13 +34,17 @@ from lib.misc.pdf.anchors import (
     user_to_display,
     write_anchored,
 )
+from lib.misc.pdf.highlight import citations_to_grobid_annotations
+from lib.misc.pdf.parse import WordLoc
 from lib.misc.pdf.paths import (
     UNRECOVERED_TABLE_MARKER,
     document_image_path,
     document_raw_path,
     document_table_unrecovered_path,
     document_table_vision_markdown_path,
+    document_words_json_path,
 )
+from lib.models.evidence_block import Citation
 
 PAGE_HEIGHT = 800.0
 
@@ -293,22 +297,149 @@ def test_page_frames_reads_rotation_and_visible_box(paper_id):
     assert page_frames(document_raw_path(paper_id, supplement=True)) == {}
 
 
-def test_vision_corrected_table_keeps_row_boxes_when_the_counts_agree(paper_id):
-    # The rebuilt table has the grid's two data rows: they are the same rows
-    # read top to bottom, so Docling's row rectangles still apply.
+# Paper 176 (PMID 33993107), Table 1, in miniature. Docling read the table
+# with one row merged and another split, so its grid has as many rows as the
+# rebuilt text but not the same ones:
+#
+#    rebuilt text (agents cite it)                   Docling's grid rows
+#    row 0  Parental genotype                        Parental genotype Father | NA
+#    row 1  Father | NA                              Mother | NA
+#    row 2  Mother | NA                              Age at onset | 8 d
+#    row 3  Age at onset | 8 d          <- cited     Age at diagnosis | 3 y   <- grid row 3
+#    row 4  Age at diagnosis | 3 y                   Laboratory findings (range
+#    row 5  Laboratory findings (range               from onset to diagnosis)
+#           from onset to diagnosis)
+#
+# Pairing them by position gave row 3 the rectangle of "Age at diagnosis".
+GRID_ROWS = [
+    ('Parental genotype Father', 'NA'),
+    ('Mother', 'NA'),
+    ('Age at onset', '8 d'),
+    ('Age at diagnosis', '3 y'),
+    ('Laboratory findings (range', ''),
+    ('from onset to diagnosis)', ''),
+]
+REBUILT_TABLE = (
+    '| Patients | 1 |\n|---|---|\n'
+    '| Parental genotype | |\n'
+    '| Father | NA |\n'
+    '| Mother | NA |\n'
+    '| Age at onset | 8 d |\n'
+    '| Age at diagnosis | 3 y |\n'
+    '| Laboratory findings (range from onset to diagnosis) | |\n'
+)
+
+
+def misread_table_document() -> DoclingDocument:
+    """One table on a 600x800 page whose grid is GRID_ROWS under a header row:
+    grid row k is displayed at top 300 + 20k, so data row k-1 is at user y
+    480 - 20k .. 500 - 20k (row "Age at onset", k=3, at 420..440)."""
+    doc = DoclingDocument(name='misread')
+    doc.add_page(page_no=1, size=Size(width=600, height=PAGE_HEIGHT))
+    cells = []
+    for row, texts in enumerate([('Patients', '1'), *GRID_ROWS]):
+        for col, text in enumerate(texts):
+            cells.append(
+                TableCell(
+                    text=text,
+                    start_row_offset_idx=row,
+                    end_row_offset_idx=row + 1,
+                    start_col_offset_idx=col,
+                    end_col_offset_idx=col + 1,
+                    bbox=_top_left_cell(
+                        10 + col * 100, 300 + row * 20, 100 + col * 100, 320 + row * 20
+                    ),
+                    column_header=row == 0,
+                )
+            )
+    doc.add_table(
+        data=TableData(num_rows=len(GRID_ROWS) + 1, num_cols=2, table_cells=cells),
+        prov=_bottom_left(10, 500, 300, 360),
+    )
+    return doc
+
+
+def test_rebuilt_table_rows_have_no_rectangles_even_when_the_counts_agree(paper_id):
+    """The grid's rows are Docling's reading, which the rebuild replaced as
+    corrupt: its rectangles are not the rebuilt rows', so none is kept and a
+    row resolves to the table's rectangle (the highlighter then finds the
+    quote among the PDF's words inside it; see test_highlight)."""
     vision = document_table_vision_markdown_path(paper_id, 0)
     vision.parent.mkdir(parents=True)
-    vision.write_text('| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n')
+    vision.write_text(REBUILT_TABLE)
 
-    md, anchors = build_anchored(_document(), paper_id=paper_id)
+    md, anchors = build_anchored(misread_table_document(), paper_id=paper_id)
 
-    assert '| table-0-row-1 | 3 | 4 |' in md
-    assert 'r1c0' not in md
-    assert 'EXTRACTION WARNING' not in md
+    assert '| table-0-row-3 | Age at onset | 8 d |' in md
     table = next(a for a in anchors if a.id == 'table-0')
-    assert table.row_boxes == [
-        [PageBox(page_no=1, x=10, y=460, width=190, height=20)],
-        [PageBox(page_no=1, x=10, y=440, width=190, height=20)],
+    assert table.row_boxes == [[]] * 6
+    table_box = [PageBox(page_no=1, x=10, y=360, width=290, height=140)]
+    assert boxes_for_anchor('table-0-row-3', anchors) == table_box
+
+
+def test_docling_table_rows_keep_their_rectangles(paper_id):
+    """The same table shown as Docling read it: the rows are the grid's own,
+    so each keeps its rectangle -- row 2 is "Age at onset" there, at 420..440."""
+    md, anchors = build_anchored(misread_table_document(), paper_id=paper_id)
+
+    assert '| table-0-row-2 | Age at onset' in md
+    table = next(a for a in anchors if a.id == 'table-0')
+    assert table.row_boxes[2] == [PageBox(page_no=1, x=10, y=420, width=190, height=20)]
+
+
+def _line_words(texts: list[str], y: float) -> list[WordLoc]:
+    """One printed line of a table: words left to right at user y..y+16, in
+    docling-parse's corner order (BL, BR, TR, TL)."""
+    words, x = [], 12.0
+    for text in texts:
+        x1 = x + 8 * len(text)
+        words.append(
+            WordLoc(
+                word=text,
+                page_idx=1,
+                x0=x,
+                y0=y,
+                x1=x1,
+                y1=y,
+                x2=x1,
+                y2=y + 16,
+                x3=x,
+                y3=y + 16,
+            )
+        )
+        x = x1 + 4
+    return words
+
+
+def test_rebuilt_table_row_citation_highlights_its_own_line(paper_id):
+    """End to end on the miniature of paper 176's Table 1: a citation of
+    rebuilt row 3, "Age at onset", lights up the PDF's "Age at onset 8 d" line
+    (user y 422..438), not "Age at diagnosis 3 y" below it, which is where its
+    position-paired grid rectangle used to put it."""
+    vision = document_table_vision_markdown_path(paper_id, 0)
+    vision.parent.mkdir(parents=True)
+    vision.write_text(REBUILT_TABLE)
+    md, anchors = build_anchored(misread_table_document(), paper_id=paper_id)
+    write_anchored(paper_id, md, anchors)
+    _write_pdf(paper_id, width=600, height=PAGE_HEIGHT, rotation=0)
+    words = [
+        *_line_words(['Age', 'at', 'onset', '8', 'd'], 422),
+        *_line_words(['Age', 'at', 'diagnosis', '3', 'y'], 402),
+    ]
+    document_words_json_path(paper_id).write_text(
+        json.dumps([w.model_dump() for w in words])
+    )
+
+    out = citations_to_grobid_annotations(
+        paper_id,
+        [Citation(anchor='table-0-row-3', quote='Age at onset | 8 d')],
+        (1.0, 0.0, 0.0),
+    )
+
+    # One box over the onset line's words: x 12..124, and y flipped to the
+    # page top (800 - 438 = 362), 16 tall.
+    assert [(a.page, a.x, a.y, a.width, a.height) for a in out] == [
+        (1, 12.0, 362.0, 112.0, 16.0)
     ]
 
 
