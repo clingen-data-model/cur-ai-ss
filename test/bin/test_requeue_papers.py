@@ -5,8 +5,10 @@ from lib.bin.requeue_papers import (
     requeue_paper,
     resolve_papers,
     snapshot_paper,
+    tagged_papers,
 )
 from lib.models import GeneDB, PaperDB, SnapshotDB
+from lib.models.paper import PaperTag
 from lib.tasks.models import TaskDB, TaskStatus, TaskType
 
 
@@ -18,9 +20,13 @@ def gene(db_session):
     return gene
 
 
-def _paper(db_session, gene, content_hash, pmid=None):
+def _paper(db_session, gene, content_hash, pmid=None, tags=()):
     paper = PaperDB(
-        content_hash=content_hash, gene_id=gene.id, filename='p.pdf', pmid=pmid
+        content_hash=content_hash,
+        gene_id=gene.id,
+        filename='p.pdf',
+        pmid=pmid,
+        tags=list(tags),
     )
     db_session.add(paper)
     db_session.flush()
@@ -71,6 +77,34 @@ def test_requeue_resets_the_start_task_and_clears_stale_downstream_rows(
     assert start.status == TaskStatus.PENDING
     remaining = {t.type for t in db_session.query(TaskDB).all()}
     assert remaining == {TaskType.PAPER_CLASSIFIER}
+
+
+def test_a_note_goes_on_the_requeued_task(db_session, gene):
+    """The note is the run-all note: on the root task, from which
+    enqueue_successors carries it down the graph."""
+    paper = _paper(db_session, gene, 'a')
+    start = _task(db_session, paper, TaskType.PAPER_CLASSIFIER)
+
+    requeue_paper(
+        db_session, paper.id, TaskType.PAPER_CLASSIFIER, 'test', 'Prompts changed.'
+    )
+
+    db_session.refresh(start)
+    assert start.additional_context == 'Prompts changed.'
+    assert start.context_origin is None
+
+
+def test_tagged_papers_are_those_carrying_the_tag(db_session, gene):
+    validation = _paper(db_session, gene, 'a', tags=[PaperTag.ValidationSet])
+    both = _paper(
+        db_session, gene, 'b', tags=[PaperTag.TrainingSet, PaperTag.ValidationSet]
+    )
+    _paper(db_session, gene, 'c', tags=[PaperTag.TrainingSet])
+    _paper(db_session, gene, 'd')
+
+    assert tagged_papers(db_session, PaperTag.ValidationSet) == sorted(
+        [validation.id, both.id]
+    )
 
 
 def test_requeue_snapshots_the_paper_first(db_session, gene):
