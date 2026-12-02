@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncGenerator, Iterable, Iterator, Optional, TypeVar
 
-from agents import Runner
 from fastapi import (
     Body,
     Depends,
@@ -37,12 +36,6 @@ from sqlalchemy.orm.attributes import flag_modified
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
-from lib.agents.chat_agent import (
-    ChatReply,
-    ChatRunContext,
-    build_paper_chat_context,
-    make_chat_agent,
-)
 from lib.api.auth import (
     get_current_admin,
     get_current_user,
@@ -253,8 +246,6 @@ from lib.tasks import (
     enqueue_task,
     invalidate_descendants,
 )
-from lib.tasks.agent_session import chat_session, closing_sessions
-from lib.tasks.handlers import log_run_metrics, paper_citation_texts
 from lib.tasks.misc import (
     TaskScopeError,
     check_task_scope,
@@ -294,14 +285,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             )
 
     setup_logging()  # NB: run setup logging after the alembic setup to prevent it from overriding.
-    init_agents_sdk()
-    try:
-        await asyncio.to_thread(warm_term_lookup_if_cached)
-    except Exception:
-        logger.warning(
-            'Failed to warm the HPO term lookup cache at startup', exc_info=True
-        )
+    # Not awaited: the API answers while this runs. On a deploy the site is down
+    # until the API answers, and the warm-up took longer than the rest of
+    # startup put together.
+    warm_up = asyncio.create_task(asyncio.to_thread(warm_in_background))
     yield
+    warm_up.cancel()
+
+
+def warm_in_background() -> None:
+    """Load what the first requests would otherwise wait for: the HPO term
+    lookup (/hpo/search) and the agent stack (chat), which the API's own
+    imports leave out (test_api_starts_without_the_agent_stack). Runs in a
+    thread once the API is answering; a request that needs either before it
+    is done waits for it, as it would have without the warm-up."""
+    started = time.monotonic()
+    try:
+        warm_term_lookup_if_cached()
+    except Exception:
+        logger.warning('Failed to warm the HPO term lookup at startup', exc_info=True)
+    try:
+        init_agents_sdk()
+        import lib.agents.chat_agent  # noqa: F401
+        import lib.tasks.handlers  # noqa: F401
+    except Exception:
+        logger.warning('Failed to load the agent stack at startup', exc_info=True)
+    logger.info('Warmed up in %.1fs', time.monotonic() - started)
 
 
 app = FastAPI(title='PDF Extracting Jobs API', lifespan=lifespan)
@@ -1547,6 +1556,21 @@ async def send_chat_message(
     than whatever the model additionally says, so the visible message always
     matches what actually happened.
     """
+    # Imported here, not at the top: the agent stack (litellm, the agents SDK,
+    # every task handler) is most of the API's import time, and the API is
+    # down for as long as it takes to start on a deploy. lifespan() loads it
+    # in the background once the API is answering (warm_in_background).
+    from agents import Runner
+
+    from lib.agents.chat_agent import (
+        ChatReply,
+        ChatRunContext,
+        build_paper_chat_context,
+        make_chat_agent,
+    )
+    from lib.tasks.agent_session import chat_session, closing_sessions
+    from lib.tasks.handlers import log_run_metrics, paper_citation_texts
+
     paper_db = session.get(PaperDB, paper_id)
     if not paper_db:
         raise HTTPException(
@@ -1567,6 +1591,7 @@ async def send_chat_message(
     # commit also keeps the user's message when the model call fails.
     session.commit()
 
+    init_agents_sdk()  # before any Runner.run; the warm-up may not have run yet
     context = build_paper_chat_context(paper_id)
     run_context = ChatRunContext()
     with closing_sessions():
@@ -1749,6 +1774,9 @@ async def clear_chat_messages(
     agent's own turn history (chat_session's SQLiteSession) are cleared
     separately.
     """
+    # Imported here, not at the top: see send_chat_message.
+    from lib.tasks.agent_session import chat_session, closing_sessions
+
     paper_db = session.get(PaperDB, paper_id)
     if not paper_db:
         return

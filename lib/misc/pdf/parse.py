@@ -16,7 +16,6 @@ from docling_core.types.doc.page import TextCellUnit
 from pydantic import BaseModel
 from xldown import excel_to_markdown
 
-from lib.agents.table_correction_agent import correct_tables
 from lib.core.environment import env
 from lib.misc.pdf.anchors import anchored_from_markdown, build_anchored, write_anchored
 from lib.misc.pdf.paths import (
@@ -271,6 +270,10 @@ async def write_parse_outputs(
         json.dump([w.model_dump() for w in words_json], fp, indent=2)
 
     if correct:
+        # Imported here: the agent brings the LLM stack, which the API, which
+        # imports this module for its word boxes, leaves out of its startup.
+        from lib.agents.table_correction_agent import correct_tables
+
         await correct_tables(paper_id, supplement=supplement)
 
     md, anchors = build_anchored(document, paper_id=paper_id, supplement=supplement)

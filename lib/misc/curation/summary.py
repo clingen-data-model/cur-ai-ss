@@ -1,7 +1,6 @@
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session, joinedload
 
-from lib.agents.variant_harmonization_agent import same_protein_change
 from lib.misc.curation.models import CurationSummaryRow, SectionContent
 from lib.misc.pdf.paths import document_image_path
 from lib.models.family import FamilyDB
@@ -41,6 +40,10 @@ def _same_protein(paper: str, harmonized: str) -> bool:
 
     if bare(paper) == bare(harmonized):
         return True
+    # Imported here: the agent module brings the LLM stack, which the API
+    # leaves out of its startup (test_api_starts_without_the_agent_stack).
+    from lib.agents.variant_harmonization_agent import same_protein_change
+
     return same_protein_change(paper, harmonized)
 
 

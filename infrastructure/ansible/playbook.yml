@@ -525,18 +525,31 @@
     # the backup when either fails. .env sets MIGRATE_ON_STARTUP=false, so the API
     # refuses to start on a database that is not at head instead of migrating it.
 
-    # Workers first: on SIGTERM each sweeps the tasks it claimed back to PENDING
+    # The site is down from the API's stop until it answers again (about 45s
+    # before 2026-12-01, most of it the API starting beside four starting
+    # workers on two CPUs), so everything that can happen outside that window
+    # does: the workers stop before the API and start after it answers, and
+    # the API leaves its warm-up until it is answering (lib.api.app.lifespan).
+    # Each group is one systemctl call; a loop costs a round trip per unit.
+
+    # On SIGTERM each worker sweeps the tasks it claimed back to PENDING
     # (lib/bin/worker.py, _sweep_claimed_tasks), so their next start picks them up.
-    - name: Stop the workers and the API
+    - name: Stop the workers
+      tags: deploy
+      become_user: "{{ caa_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ caa_user_result.uid }}
+      command: systemctl --user stop {{ worker_units | join(' ') }}
+
+    - name: Stop the API
       tags: deploy
       become_user: "{{ caa_user }}"
       environment:
         XDG_RUNTIME_DIR: /run/user/{{ caa_user_result.uid }}
       systemd:
-        name: "{{ item }}"
+        name: api
         state: stopped
         scope: user
-      loop: "{{ worker_units + ['api'] }}"
 
     - name: Migrate the database
       tags: deploy
@@ -567,19 +580,17 @@
               `ansible-playbook -i <host>, infrastructure/ansible/playbook.yml
               --tags deploy -e git_version={{ git_result.before }}`
 
-    - name: Start the API and the workers
+    - name: Start the API
       tags: deploy
       become_user: "{{ caa_user }}"
       environment:
         XDG_RUNTIME_DIR: /run/user/{{ caa_user_result.uid }}
       systemd:
-        name: "{{ item }}"
+        name: api
         enabled: yes
         state: started
         scope: user
-      loop: "{{ ['api'] + worker_units }}"
 
-    # Startup loads the HPO lookup, so the API can take a while to answer.
     - name: Wait for the API to answer
       tags: deploy
       check_mode: false
@@ -587,18 +598,41 @@
         url: http://127.0.0.1:8000/status
       register: api_status
       until: api_status.status == 200
-      retries: 24
-      delay: 5
+      retries: 60
+      delay: 2
 
-    # By now the workers have been up as long as the API took to answer, long
-    # enough for a worker that fails on start to have exited at least once.
-    - name: Check every worker is running
+    - name: Note when the workers start
+      tags: deploy
+      check_mode: false
+      command: date +%s
+      register: workers_started_at
+      changed_when: false
+
+    - name: Start the workers
+      tags: deploy
+      become_user: "{{ caa_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ caa_user_result.uid }}
+      command: systemctl --user enable --now {{ worker_units | join(' ') }}
+
+    # A worker is up once it logs that it is starting, after its imports and the
+    # HPO warm-up; one that fails before that restarts and never logs it.
+    - name: Wait for every worker to start
       tags: deploy
       check_mode: false
       become_user: "{{ caa_user }}"
       environment:
         XDG_RUNTIME_DIR: /run/user/{{ caa_user_result.uid }}
-      command: systemctl --user is-active {{ worker_units | join(' ') }}
+      shell: |
+        systemctl --user is-active {{ worker_units | join(' ') }} >/dev/null || exit 1
+        for unit in {{ worker_units | join(' ') }}; do
+          journalctl --user -u "$unit" --since "@{{ workers_started_at.stdout }}" -o cat \
+            | grep -q 'Starting task worker' || exit 1
+        done
+      register: workers_up
+      until: workers_up.rc == 0
+      retries: 36
+      delay: 5
       changed_when: false
 
     - name: Report what was deployed
