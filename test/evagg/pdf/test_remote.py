@@ -274,7 +274,8 @@ async def test_parse_content_sends_the_pdf_to_the_service_when_configured(
     parse.attach_page_images(document, pdf)
     remote_convert = AsyncMock(return_value=document)
     monkeypatch.setattr(parse, 'convert_pdf_remote', remote_convert)
-    monkeypatch.setattr(parse, 'correct_tables', AsyncMock())
+    # parse_content imports it when it runs, so it is patched where it lives.
+    monkeypatch.setattr('lib.agents.table_correction_agent.correct_tables', AsyncMock())
 
     paper_id = 7
     document_raw_path(paper_id).parent.mkdir(parents=True)
