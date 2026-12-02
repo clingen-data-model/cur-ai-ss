@@ -17,6 +17,12 @@ def set_sqlite_pragma(dbapi_connection: object, connection_record: object) -> No
         cursor.close()
 
 
+# Seconds a connection waits for another's write lock before raising "database
+# is locked". SQLite allows one writer at a time, and the API and every worker
+# process share the file; Python's default of 5s failed a task's save on
+# 2026-12-02, when four workers were writing at once during a batch re-run.
+LOCK_TIMEOUT_S = 30
+
 _engine: Optional[Engine] = None
 _session_factory: Optional[sessionmaker] = (
     None  # a Session factory that is local to this application/process
@@ -30,7 +36,7 @@ def get_engine() -> Engine:
         Path(env.sqlite_dir).mkdir(parents=True, exist_ok=True)
         _engine = create_engine(
             f'sqlite:///{env.sqlite_dir}/app.db',
-            connect_args={'check_same_thread': False},
+            connect_args={'check_same_thread': False, 'timeout': LOCK_TIMEOUT_S},
             pool_pre_ping=True,
         )
     return _engine
