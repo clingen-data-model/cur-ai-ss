@@ -16,8 +16,8 @@ Supplement ids carry a ``supp-`` prefix.
 Two artifacts, nothing stored twice: ``anchored.md`` is the only text (what
 agents read and what curators will see), ``anchors.json`` is a pure id ->
 geometry index. Whether a table was vision-corrected is not recorded here: it
-is the existence of ``tables/N.vision.md``; its row rectangles are kept only
-when the rebuilt table has the grid's row count, else they are empty.
+is the existence of ``tables/N.vision.md``, and a rebuilt table's rows have no
+rectangles of their own (see ``_table_text``).
 """
 
 import json
@@ -520,12 +520,9 @@ def _row_boxes(
 ) -> list[list[PageBox]]:
     """One box list per rendered data row, from the Docling cell grid, in user space.
 
-    Rendered data row r is grid row r+1 (grid row 0 is the header). Only trusted
-    when the counts agree; otherwise every row is empty and resolves to the
-    table box. That is also the rule for a vision-rebuilt table: its rows come
-    from the image, not the grid, but when it has exactly the grid's row count
-    they are the same rows read top to bottom (decision 2026-09-30; before it
-    every vision-corrected row was untrusted). Cells are TOPLEFT boxes in the
+    For a table shown as Docling read it: rendered data row r is grid row r+1
+    (grid row 0 is the header), trusted when the counts agree, otherwise every
+    row is empty and resolves to the table box. Cells are TOPLEFT boxes in the
     displayed frame, like the table's own prov, so each row's union goes
     through ``_display_to_user``.
     """
@@ -621,12 +618,26 @@ def _table_text(
         lines += ['', UNRECOVERED_TABLE_MARKER.format(table_id=index)]
     lines += ['', *pipe_lines]
 
-    # Geometry: row rectangles when the rows shown line up with Docling's grid,
-    # vision-rebuilt or not (_row_boxes checks the counts).
+    # Geometry: a row's rectangle comes from Docling's grid, so only rows shown
+    # as Docling read them get one. A table rebuilt from its image was rebuilt
+    # because that reading was judged corrupt, and the grid's rows are not the
+    # rebuilt rows even when there are as many of them: paper 176 (PMID
+    # 33993107), Table 1, has one row merged in the grid ("Parental genotype
+    # Father") and one split ("Laboratory findings (range" / "from onset to
+    # diagnosis)"), so the counts agreed and every row between sat one line
+    # low; a citation of "Age at onset" lit up "Age at diagnosis". A row with
+    # no rectangle resolves to the table's, and its quote is found among the
+    # PDF's own words inside it (lib/misc/pdf/highlight.py), which on that
+    # table finds each row's own line (a row whose cells wrap can take in some
+    # of the row below: too much, never the wrong row).
     anchor = Anchor(
         id=anchor_id,
         boxes=_prov_boxes(table, doc, frames),
-        row_boxes=_row_boxes(table, doc, rendered_rows, frames),
+        row_boxes=(
+            [[] for _ in range(rendered_rows)]
+            if vision_corrected
+            else _row_boxes(table, doc, rendered_rows, frames)
+        ),
     )
     return '\n'.join(lines), anchor
 
