@@ -9,12 +9,21 @@ through its successors. PDF parsing is not re-run unless asked for with
 ``--from-task``.
 
 Papers are chosen by PMID, from the ``PMID`` column of a CSV (default: the
-training set, ``var/training_papers.csv``), by ``--paper-id``, or ``--all``
+training set, ``var/training_papers.csv``), by ``--paper-id``, by ``--tag``
+(papers carrying that tag, such as ``ValidationSet``), or ``--all``
 for every paper in the database -- the backfill after a schema change that
 added an extracted field, such as the occurrence ``variant_inheritance`` of a4e7c2d9f1b3::
 
     uv run python -m lib.bin.requeue_papers --all \\
         --from-task 'Individual Variant Occurrences'
+
+``--note`` is the curator note of the "All tasks" tab: it goes on the
+re-queued task and down to every task after it (docs/pipeline.md). A run with a
+note also re-links HPO terms instead of reusing the link cache, so a note is how
+a re-run picks up a changed HPO linker::
+
+    uv run python -m lib.bin.requeue_papers --tag ValidationSet \
+        --note 'Re-run after changes to the extraction and linking prompts.'
 
 To compare a new model against the old one, write baseline snapshots *before*
 deploying the change::
@@ -34,7 +43,8 @@ unit on dev-caa) to be running -- this script only enqueues tasks.
 
 Usage:
     uv run python -m lib.bin.requeue_papers [--snapshot-only] [--dry-run]
-        [--pmids-file CSV] [--paper-id N ...] [--from-task "Paper Classifier"]
+        [--pmids-file CSV] [--paper-id N ...] [--tag TAG] [--all]
+        [--from-task "Paper Classifier"] [--note TEXT]
         [--batch-size N] [--poll-interval SECONDS]
 """
 
@@ -50,6 +60,7 @@ from sqlalchemy.orm import Session
 from lib.api.db import session_scope
 from lib.misc.snapshots import write_snapshot_safe
 from lib.models import PaperDB
+from lib.models.paper import PaperTag
 from lib.tasks.misc import (
     enqueue_all_instances,
     invalidate_descendants,
@@ -97,6 +108,15 @@ def resolve_papers(
     return sorted(matched), missing
 
 
+def tagged_papers(session: Session, tag: PaperTag) -> list[int]:
+    """The ids of the papers carrying ``tag``, ascending."""
+    return sorted(
+        paper_id
+        for paper_id, tags in session.query(PaperDB.id, PaperDB.tags)
+        if tag in (tags or [])
+    )
+
+
 def snapshot_paper(session: Session, paper_id: int, description: str) -> str | None:
     """Why this paper can't be handled yet, or None once it has been snapshotted."""
     busy = paper_busy_message(session, paper_id, 're-running')
@@ -107,15 +127,24 @@ def snapshot_paper(session: Session, paper_id: int, description: str) -> str | N
 
 
 def requeue_paper(
-    session: Session, paper_id: int, task_type: TaskType, description: str
+    session: Session,
+    paper_id: int,
+    task_type: TaskType,
+    description: str,
+    note: str | None = None,
 ) -> str | None:
-    """Re-run ``task_type`` and everything downstream. Returns a reason if skipped."""
+    """Re-run ``task_type`` and everything downstream, with ``note`` as the
+    curator note on ``task_type``. Returns a reason if skipped."""
     skipped = snapshot_paper(session, paper_id, description)
     if skipped:
         return skipped
     invalidate_descendants(session, paper_id, task_type)
     enqueue_all_instances(
-        session, paper_id=paper_id, task_type=task_type, updated_by_user_id=None
+        session,
+        paper_id=paper_id,
+        task_type=task_type,
+        additional_context=note,
+        updated_by_user_id=None,
     )
     return None
 
@@ -165,6 +194,7 @@ def run(
     task_type: TaskType,
     *,
     snapshot_only: bool,
+    note: str | None = None,
     batch_size: int,
     poll_interval: float,
 ) -> None:
@@ -187,6 +217,7 @@ def run(
                         paper_id,
                         task_type,
                         f'Before re-run: {task_type.label}',
+                        note,
                     )
             if reason:
                 skipped[paper_id] = reason
@@ -228,6 +259,18 @@ def main() -> None:
         help='Run every paper in the database; replaces the default PMID file.',
     )
     parser.add_argument(
+        '--tag',
+        type=PaperTag,
+        help='Run the papers carrying this tag (one of: '
+        + ', '.join(t.value for t in PaperTag)
+        + '); replaces the default PMID file.',
+    )
+    parser.add_argument(
+        '--note',
+        help='Curator note for the re-queued task and everything after it; '
+        'also makes HPO linking skip its cache.',
+    )
+    parser.add_argument(
         '--from-task',
         type=TaskType,
         default=DEFAULT_FROM_TASK,
@@ -249,13 +292,15 @@ def main() -> None:
     args = parser.parse_args()
 
     pmids_file = args.pmids_file or (
-        None if args.paper_id or args.all else DEFAULT_PMIDS_FILE
+        None if args.paper_id or args.all or args.tag else DEFAULT_PMIDS_FILE
     )
     pmids = read_pmids(pmids_file) if pmids_file else []
     with session_scope() as session:
         missing: list[str] = []
         if args.all:
             paper_ids = sorted(i for (i,) in session.query(PaperDB.id))
+        elif args.tag:
+            paper_ids = tagged_papers(session, args.tag)
         else:
             paper_ids, missing = resolve_papers(session, pmids, args.paper_id)
 
@@ -266,6 +311,8 @@ def main() -> None:
         print(f'No paper found for PMID(s): {", ".join(missing)}')
     if not paper_ids:
         return
+    if args.note and not args.snapshot_only:
+        print(f'Note for {args.from_task.value} and after: {args.note}')
     if args.dry_run:
         print(f'Dry run: papers {paper_ids}; nothing queued.')
         return
@@ -274,6 +321,7 @@ def main() -> None:
             paper_ids,
             args.from_task,
             snapshot_only=args.snapshot_only,
+            note=args.note,
             batch_size=args.batch_size,
             poll_interval=args.poll_interval,
         )
