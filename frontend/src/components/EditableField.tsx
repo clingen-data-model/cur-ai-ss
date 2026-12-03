@@ -61,6 +61,21 @@ function FieldRow({
   )
 }
 
+/** A text input's draft of `value`. It follows `value` whenever the saved
+ * value changes under the row: the same row showing another record (the
+ * occurrence review reuses its Individual rows from one step to the next,
+ * which left one individual's identifier and ages on the next) or a refetch
+ * after an agent re-run. Typing changes only the draft. */
+function useDraft<T>(value: T, show: (value: T) => string) {
+  const [draft, setDraft] = useState(() => show(value))
+  const [shown, setShown] = useState(value)
+  if (!Object.is(value, shown)) {
+    setShown(value)
+    setDraft(show(value))
+  }
+  return [draft, setDraft] as const
+}
+
 export function EditableSelectRow({
   label,
   value,
@@ -166,7 +181,7 @@ export function EditableTextRow({
    * PMID to its PubMed page. Shown only while the saved value is non-empty. */
   link?: { href: string; label: string }
 }) {
-  const [draft, setDraft] = useState(value)
+  const [draft, setDraft] = useDraft(value, String)
   const pending = usePendingEdit<string>(onSave)
 
   const commit = () => {
@@ -228,7 +243,7 @@ export function EditableNumberRow({
   isSaving?: boolean
 }) {
   const show = (v: number | null) => (v == null ? '' : String(v))
-  const [draft, setDraft] = useState(show(value))
+  const [draft, setDraft] = useDraft(value, show)
   const pending = usePendingEdit<number | null>(onSave)
 
   const commit = () => {
@@ -297,7 +312,7 @@ export function EditableAgeRow({
   onSaveUnit: (unit: string | null) => void
   isSaving?: boolean
 }) {
-  const [draft, setDraft] = useState(value != null ? String(value) : '')
+  const [draft, setDraft] = useDraft(value, (v) => (v != null ? String(v) : ''))
   const pending = usePendingEdit<number | null>(onSaveValue)
 
   const commit = () => {
@@ -372,7 +387,7 @@ export function SimpleTextRow({
   onSave: (value: string) => void
   caption?: ReactNode
 }) {
-  const [draft, setDraft] = useState(value)
+  const [draft, setDraft] = useDraft(value, String)
   return (
     <FieldRow label={label} evidence={evidence}>
       <div className="flex flex-col items-end gap-0.5">

@@ -307,7 +307,8 @@ function StepDetail({
       </Panel>
 
       <Panel step={2} title="Individual">
-        <PatientDetailPanel paperId={paperId} patient={patient} showPhenotypes={false} />
+        {/* Keyed like the Variant panels below: a step's individual gets rows of its own. */}
+        <PatientDetailPanel key={patient.id} paperId={paperId} patient={patient} showPhenotypes={false} />
       </Panel>
 
       {step.lines.map((line, index) => (
