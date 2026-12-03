@@ -3,7 +3,8 @@
 # or viewer added by hand in the console is removed on the next apply. Change
 # the lists here, not in the console.
 #
-# Owners were cut to two on 2026-12-03; the others kept read access as viewers.
+# Owners were cut to two on 2026-12-03; three of the others kept read access
+# as viewers, and bloemend's access was removed.
 # Every Google-managed service agent the project's APIs grant themselves keeps
 # its own role binding, which these resources leave alone.
 
@@ -14,7 +15,6 @@ locals {
   ]
 
   viewers = [
-    "user:bloemend@broadinstitute.org",
     "user:kferrite@broadinstitute.org",
     "user:msolomon@broadinstitute.org",
     "user:proberts@broadinstitute.org",
