@@ -34,6 +34,10 @@ jobs:
     - name: Sync dependencies
       run: uv sync --locked --python-preference=system --group dev
 
+    - name: Install ocrmypdf
+      # For the OCR test on a scanned page (test/evagg/pdf/test_ocr.py), as on the VM.
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ocrmypdf tesseract-ocr-eng
+
     - name: Create /var/caa
       run: |
         sudo mkdir -p /var/caa
