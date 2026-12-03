@@ -112,7 +112,7 @@ export function EvidencePopover({ block }: { block?: EvidenceLike | null }) {
           <Info className="size-3.5" />
         </PopoverTrigger>
       )}
-      <PopoverContent className="w-80 text-sm space-y-2">
+      <PopoverContent data-evidence-popup className="w-80 text-sm space-y-2">
         {citations.length > 0 && (
           <div className="space-y-1">
             <p className="font-medium">Evidence</p>

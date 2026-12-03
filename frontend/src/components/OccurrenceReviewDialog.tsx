@@ -72,6 +72,7 @@ import {
   withTakeBack,
   StepLabel,
   dialogAbove,
+  EVIDENCE_KEY,
   useReviewKeys,
 } from '@/components/ReviewParts'
 import { VariantLabel } from '@/components/VariantLabel'
@@ -99,6 +100,7 @@ const FIELD_KEYS: [string, string][] = [
   ['J / K', 'previous / next occurrence'],
   ['a', 'accept occurrence'],
   ['e', 'edit field'],
+  [EVIDENCE_KEY, 'evidence & reasoning'],
   ['Esc', 'close'],
 ]
 
@@ -602,6 +604,13 @@ export function OccurrenceReviewDialog({
       const control = fieldRows()[field]?.querySelector<HTMLElement>(CONTROL)
       if (control) control.focus()
       else toast('This field is read-only here')
+    },
+    // The field in focus's evidence popover, the same one its icon opens.
+    [EVIDENCE_KEY]: () => {
+      if (typeof field !== 'number') return
+      const button = fieldRows()[field]?.querySelector<HTMLElement>('[data-evidence-popover]')
+      if (button) button.click()
+      else toast('This field has no evidence')
     },
   })
 
