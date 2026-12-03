@@ -26,11 +26,32 @@ export function dialogAbove(): boolean {
   return document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length > 1
 }
 
+/** The key that opens the field in focus's evidence popover (EvidencePopover). */
+export const EVIDENCE_KEY = 'm'
+
+/** The trigger of the evidence popover now open, if one is: Base UI marks an
+ * open popover's trigger with data-popup-open. */
+export function openEvidenceTrigger(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-evidence-popover][data-popup-open]')
+}
+
+/** dialogAbove, leaving out an open evidence popover: the popup is a dialog
+ * too, but the review's keys go on working over it. */
+function dialogAboveBesidesEvidence(): boolean {
+  return (
+    document.querySelectorAll('[role="dialog"]:not([data-evidence-popup]), [role="alertdialog"]').length > 1
+  )
+}
+
 /** A review's single-key shortcuts, on the window while `active`. The
  * listener is attached once and calls the latest `actions` through a ref
  * updated in a layout effect, which has run by the time the next key event
  * arrives: a listener re-attached after each render (the first version) let
- * a second key pressed quickly act on the step before the first key's. */
+ * a second key pressed quickly act on the step before the first key's.
+ *
+ * An open evidence popover (EVIDENCE_KEY's) does not stop the keys: any of
+ * them closes it first, so j/k never leave it pinned to the field just left,
+ * and EVIDENCE_KEY itself only closes it, a toggle. */
 export function useReviewKeys(active: boolean, actions: Record<string, () => void>) {
   const latest = useRef(actions)
   useLayoutEffect(() => {
@@ -39,10 +60,16 @@ export function useReviewKeys(active: boolean, actions: Record<string, () => voi
   useEffect(() => {
     if (!active) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || dialogAbove()) return
+      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return
+      if (dialogAboveBesidesEvidence()) return
       const action = latest.current[event.key]
       if (!action) return
       event.preventDefault()
+      const evidence = openEvidenceTrigger()
+      if (evidence) {
+        evidence.click()
+        if (event.key === EVIDENCE_KEY) return
+      }
       action()
     }
     window.addEventListener('keydown', onKey)

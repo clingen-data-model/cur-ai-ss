@@ -14,7 +14,6 @@ import { useTaskTypes } from '@/components/TaskSuccessors'
 import { UserMenu } from '@/components/UserMenu'
 import { AuthProvider, useAuth } from '@/lib/auth'
 import { registerTaskLabels } from '@/lib/taskLabel'
-import { useEvidenceKey } from '@/lib/useEvidenceKey'
 
 /* Renders the chat bubble on every /papers/$paperId/* page. Reads the param
  * loosely (strict: false) so it works from any current or future route
@@ -96,8 +95,6 @@ function Layout() {
   // dialog opens, where the request made its contents pop in. Fixed for the
   // life of a deploy, so the cache keeps it.
   useTaskTypes(token !== null)
-  // `m` over a field opens its evidence popover (lib/useEvidenceKey.ts).
-  useEvidenceKey()
 
   return (
     <div className="min-h-screen flex flex-col">

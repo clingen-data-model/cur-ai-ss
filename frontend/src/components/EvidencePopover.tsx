@@ -104,7 +104,7 @@ export function EvidencePopover({ block }: { block?: EvidenceLike | null }) {
               ? block?.edited_by_name
                 ? `Edited by ${block.edited_by_name}`
                 : 'Manually entered by curator'
-              : 'Evidence & Reasoning (m)'}
+              : 'Evidence & Reasoning'}
           </TooltipContent>
         </Tooltip>
       ) : (
@@ -112,7 +112,7 @@ export function EvidencePopover({ block }: { block?: EvidenceLike | null }) {
           <Info className="size-3.5" />
         </PopoverTrigger>
       )}
-      <PopoverContent className="w-80 text-sm space-y-2">
+      <PopoverContent data-evidence-popup className="w-80 text-sm space-y-2">
         {citations.length > 0 && (
           <div className="space-y-1">
             <p className="font-medium">Evidence</p>
