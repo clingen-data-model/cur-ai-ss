@@ -175,6 +175,11 @@
           # OpenCV dependencies (required by docling for table extraction)
           - libgl1
           - libglib2.0-0
+          # OCR for scanned PDFs (ocr_if_scanned in lib/misc/pdf/parse.py):
+          # ocrmypdf brings Tesseract and Ghostscript; the English model is
+          # named so a slimmer tesseract-ocr never leaves it out.
+          - ocrmypdf
+          - tesseract-ocr-eng
           # The CLI for inspecting the database on the box (the dev-database skill);
           # Ubuntu ships only the library.
           - sqlite3

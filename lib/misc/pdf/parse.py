@@ -1,7 +1,9 @@
 import asyncio
 import html
 import json
+import logging
 import shutil
+import subprocess
 import tempfile
 from enum import StrEnum
 from io import BytesIO
@@ -32,6 +34,8 @@ from lib.misc.pdf.paths import (
 from lib.misc.pdf.remote import attach_page_images, convert_pdf_remote
 from lib.models import PaperDB
 from lib.models.paper import FileFormat
+
+logger = logging.getLogger(__name__)
 
 # ``docling`` itself (the converter, its pipeline options, the backends and
 # the layout override, which reaches into its post-processor) is imported
@@ -97,6 +101,91 @@ def parse_words_json(stream: BytesIO) -> list[WordLoc]:
                 )
             )
     return words_json
+
+
+# A PDF averaging fewer words a page than this is a scan: page images with at
+# most a publisher's stamp for text. A 1996 Nature scan (PMID 8559248) has
+# "(c) 1996 Nature Publishing Group" on every page and nothing else, so "has no
+# text at all" misses it, and so does ocrmypdf's own --skip-text. A typeset
+# page has hundreds of words; a figure-only supplement page can have few, but
+# a whole PDF averaging under this is no typeset paper.
+SCANNED_WORDS_PER_PAGE = 50
+
+# ocrmypdf takes a couple of CPU seconds a page; this bounds a pathological
+# file well inside the PDF Parsing lease (30 min).
+OCR_TIMEOUT_S = 10 * 60
+
+
+def is_scanned(content: bytes) -> bool:
+    """Whether the PDF's text layer is too thin to be its text (a scan)."""
+    from docling_parse.pdf_parser import DoclingPdfParser
+
+    pages = words = 0
+    parsed = DoclingPdfParser().load(path_or_stream=BytesIO(content))
+    for _, page in parsed.iterate_pages():
+        pages += 1
+        words += sum(1 for _ in page.iterate_cells(unit_type=TextCellUnit.WORD))
+    return pages > 0 and words < SCANNED_WORDS_PER_PAGE * pages
+
+
+def ocr_pdf(content: bytes) -> bytes | None:
+    """The PDF with an OCR text layer on every page, from ocrmypdf (Tesseract);
+    None when ocrmypdf is not installed or fails, so the parse goes on with the
+    scan as it is.
+
+    The page images are kept and the recognized words laid invisibly over
+    them, so the PDF looks the same while docling and words.json (and so the
+    highlighter) get text with positions. --force-ocr because the stamp a scan
+    may carry counts as text to --skip-text, and is rasterized with the rest.
+    """
+    if shutil.which('ocrmypdf') is None:
+        logger.warning('ocrmypdf is not installed; parsing the scanned PDF as it is')
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        source, target = Path(tmp) / 'scan.pdf', Path(tmp) / 'ocr.pdf'
+        source.write_bytes(content)
+        try:
+            subprocess.run(
+                [
+                    'ocrmypdf',
+                    '--force-ocr',
+                    '--output-type',
+                    'pdf',
+                    '--quiet',
+                    str(source),
+                    str(target),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=OCR_TIMEOUT_S,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            stderr = e.stderr or b''
+            logger.warning(
+                'ocrmypdf failed; parsing the scanned PDF as it is: %s %s',
+                e,
+                stderr.decode(errors='replace')[-500:],
+            )
+            return None
+        return target.read_bytes()
+
+
+async def ocr_if_scanned(raw: Path, content: bytes) -> bytes:
+    """The content to parse: a scanned PDF is OCR'd and the result written
+    over ``raw``, so the PDF the viewer shows is the one words.json is read
+    from, and a re-parse finds a text layer and leaves it alone. The tables
+    then come from Tesseract's text, and table correction rebuilds a bad one
+    from its image as it does for any other paper."""
+    if not content.startswith(b'%PDF'):
+        return content
+    if not await asyncio.to_thread(is_scanned, content):
+        return content
+    logger.info('%s is a scan; adding an OCR text layer', raw)
+    ocred = await asyncio.to_thread(ocr_pdf, content)
+    if ocred is None:
+        return content
+    raw.write_bytes(ocred)
+    return ocred
 
 
 def _reset_dir(path: Path) -> None:
@@ -312,6 +401,8 @@ async def parse_content(
         _parse_xlsx_content(paper_id, content)
         document_success_path(paper_id, supplement=True).touch()
         return
+
+    content = await ocr_if_scanned(raw, content)
 
     document = await convert(content, supplement_format)
     # Table correction is for tables Docling rebuilt from a page's layout,
