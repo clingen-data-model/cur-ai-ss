@@ -104,7 +104,7 @@ export function EvidencePopover({ block }: { block?: EvidenceLike | null }) {
               ? block?.edited_by_name
                 ? `Edited by ${block.edited_by_name}`
                 : 'Manually entered by curator'
-              : 'Evidence & Reasoning'}
+              : 'Evidence & Reasoning (m)'}
           </TooltipContent>
         </Tooltip>
       ) : (
