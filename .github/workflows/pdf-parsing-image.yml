@@ -31,6 +31,12 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Every run waits for one of the environment's reviewers to approve it
+    # (repository settings, Environments, gcp: main only). The workload
+    # identity provider accepts a token only from this environment, this
+    # workflow file on main, and this repository by its numeric id, so a
+    # fork, a pull request or another workflow gets no credentials.
+    environment: gcp
     steps:
       - uses: actions/checkout@v4
 

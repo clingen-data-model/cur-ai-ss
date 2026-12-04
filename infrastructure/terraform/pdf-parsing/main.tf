@@ -111,12 +111,24 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_provider_id = "github"
   display_name                       = "GitHub Actions OIDC"
   attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.repository" = "assertion.repository"
-    "attribute.ref"        = "assertion.ref"
+    "google.subject"        = "assertion.sub"
+    "attribute.repository"  = "assertion.repository"
+    "attribute.ref"         = "assertion.ref"
+    "attribute.environment" = "assertion.environment"
   }
-  # Only this repository's runs may exchange a token at all.
-  attribute_condition = "assertion.repository == \"${var.github_repository}\""
+  # A token is exchanged only for a run of the image workflow, on main, in the
+  # gcp environment (whose runs wait for a named reviewer's approval), of this
+  # repository. The repository and its owner are matched by numeric id, which
+  # a fork, a rename or a new repository taking the name never has; a pull
+  # request runs on refs/pull/..., not main, and GitHub gives runs for a
+  # fork's pull request no id-token at all.
+  attribute_condition = join(" && ", [
+    "assertion.repository_id == \"${var.github_repository_id}\"",
+    "assertion.repository_owner_id == \"${var.github_repository_owner_id}\"",
+    "assertion.ref == \"refs/heads/main\"",
+    "assertion.environment == \"gcp\"",
+    "assertion.job_workflow_ref == \"${var.github_repository}/.github/workflows/pdf-parsing-image.yml@refs/heads/main\"",
+  ])
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
