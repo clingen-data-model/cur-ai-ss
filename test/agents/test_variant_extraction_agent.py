@@ -60,3 +60,11 @@ def test_the_functional_evidence_basis_states_results_not_only_methods():
     rules = VARIANT_EXTRACTION_AGENT_INSTRUCTIONS
     assert 'what the studies found, not only that they were done' in rules
     assert "Curators read this as the paper's functional summary" in rules
+
+
+def test_a_change_named_by_its_intron_goes_in_hgvs_c_as_written():
+    """Paper 136 gave "g.1188C>G, IVS2-3C>G"; hgvs_c was left null because the
+    IVS name is not HGVS, and harmonization never saw it."""
+    rules = VARIANT_EXTRACTION_AGENT_INSTRUCTIONS
+    assert 'goes in hgvs_c exactly as the paper writes it' in rules
+    assert 'whatever other notation the\n  paper gives beside it' in rules

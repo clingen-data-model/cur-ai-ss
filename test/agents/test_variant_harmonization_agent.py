@@ -13,6 +13,7 @@ from lib.agents.variant_harmonization_agent import (
     _builds_of_chromosome_accessions,
     _clinvar_records,
     _coding_transcripts,
+    _intron_boundaries,
     _registry_gnomad_id,
     _registry_protein_hgvs,
     _registry_query,
@@ -544,3 +545,65 @@ def test_an_unreachable_variant_validator_changes_nothing(monkeypatch):
 )
 def test_gnomad_coordinates_as_a_description_that_states_its_bases(coordinates, hgvs):
     assert gnomad_as_hgvs(coordinates) == hgvs
+
+
+# gene2transcripts for a transcript, trimmed: three exons, the first
+# non-coding, the start codon in the second.
+_THREE_EXONS = {
+    'transcripts': [
+        {
+            'reference': 'NM_000000.4',
+            'coding_start': 121,
+            'coding_end': 300,
+            'genomic_spans': {
+                'NC_000004.12': {
+                    'exon_structure': [
+                        {'exon_number': 1, 'transcript_start': 1, 'transcript_end': 92},
+                        {'exon_number': 2, 'transcript_start': 93, 'transcript_end': 171},
+                        {'exon_number': 3, 'transcript_start': 172, 'transcript_end': 400},
+                    ]
+                }
+            },
+        }
+    ]
+}  # fmt: skip
+
+
+def test_an_introns_boundaries_are_read_off_the_transcript():
+    """Paper 136's DSPP "IVS2-3C>G" is c.52-3C>G: exon 3 starts at c.52."""
+    assert _intron_boundaries(_THREE_EXONS, 'NM_000000.4', 2) == {
+        'transcript': 'NM_000000.4',
+        'intron': 2,
+        'introns_in_transcript': 2,
+        'last_exon_base': 'c.51',
+        'first_exon_base': 'c.52',
+    }
+
+
+def test_an_intron_in_the_untranslated_ends_is_numbered_from_the_coding_span():
+    first = _intron_boundaries(_THREE_EXONS, 'NM_000000.4', 1)
+    assert first is not None
+    assert (first['last_exon_base'], first['first_exon_base']) == ('c.-29', 'c.-28')
+    assert harmonization._coding_position(301, 121, 300) == 'c.*1'
+
+
+@pytest.mark.parametrize(
+    'transcript, intron', [('NM_000000.4', 3), ('NM_000000.4', 0), ('NM_000000.3', 2)]
+)
+def test_an_intron_the_transcript_does_not_have_gives_nothing(transcript, intron):
+    assert _intron_boundaries(_THREE_EXONS, transcript, intron) is None
+    assert _intron_boundaries(None, transcript, intron) is None
+
+
+def test_an_intron_name_is_written_as_a_c_description_in_state_3():
+    """It was a ClinVar search term only, so a variant given as a GenBank g.
+    and an IVS name came back with every field null."""
+    rules = VARIANT_HARMONIZATION_AGENT_INSTRUCTIONS
+    state_0 = rules[rules.index('STATE 0') : rules.index('STATE 1')]
+    assert "it is the paper's coding notation" in state_0
+    state_3 = rules[rules.index('STATE 3') : rules.index('STATE 4')]
+    assert 'call intron_boundaries(transcript, n)' in state_3
+    assert 'never from memory' in state_3
+    assert 'do not try\n    its neighbours' in state_3
+    assert 'does not hold it\n    back' in state_3
+    assert harmonization.intron_boundaries in harmonization.agent.tools

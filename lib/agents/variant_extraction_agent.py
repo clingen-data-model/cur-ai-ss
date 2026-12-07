@@ -237,7 +237,8 @@ Output rules:
 - The fields are gene, transcript, protein_accession, genomic_accession, lrg_accession, gene_accession, genomic_coordinates, genome_build, rsid, caid, variant, hgvs_c, hgvs_p, hgvs_g, variant_type, functional_evidence
 - Each field independently justified by its own evidence
 - CRITICAL FILTER: Only output variants that have at least ONE of these structured identifier fields:
-  - hgvs_c: "c.NNNT>N" or similar cDNA nomenclature
+  - hgvs_c: "c.NNNT>N" or similar cDNA nomenclature, including a change named
+    by its intron ("IVS4-2A>G", "IVS3+1G>A")
   - hgvs_p: "p.AaaNN..." or similar protein nomenclature
   - hgvs_g: "g.NNNT>N" or similar genomic nomenclature
   - rsid: "rs" followed by numbers only (e.g., rs80357382)
@@ -250,6 +251,10 @@ Output rules:
   could resolve -- an older name, a protein change written without "p.", an
   exon-level deletion -- goes in the "variant" field, not dropped.
   The filter excludes only text that identifies nothing.
+- A change the paper names by intron number with an offset and bases
+  ("IVS4-2A>G", "IVS3+1G>A") is its coding notation in an older convention. It
+  goes in hgvs_c exactly as the paper writes it, whatever other notation the
+  paper gives beside it; normalization turns it into a c. position.
 - "flags" is a list as CORE EXTRACTION RULES describes; "about" is a variant as
   written in this output (its hgvs_c, hgvs_p, hgvs_g or variant field), or null
 

@@ -888,6 +888,84 @@ def _coding_transcripts(gene_transcripts: Any) -> list[str]:
     ]
 
 
+def _coding_position(position: int, coding_start: int, coding_end: int) -> str:
+    """A 1-based transcript position as an HGVS c. position."""
+    if position < coding_start:
+        return f'c.-{coding_start - position}'
+    if position > coding_end:
+        return f'c.*{position - coding_end}'
+    return f'c.{position - coding_start + 1}'
+
+
+def _intron_boundaries(
+    gene_transcripts: Any, transcript: str, intron_number: int
+) -> dict[str, Any] | None:
+    """The c. positions either side of an intron, from a gene2transcripts
+    reply: the last base of exon N and the first base of exon N+1. None when
+    the transcript, its coding span or the intron is not there."""
+    records = (gene_transcripts or {}).get('transcripts') or []
+    record = next((t for t in records if t.get('reference') == transcript), None)
+    if record is None:
+        return None
+    coding_start, coding_end = record.get('coding_start'), record.get('coding_end')
+    if not coding_start or not coding_end:
+        return None
+    # Exons are in transcript coordinates, the same on every genomic span.
+    exons: list[dict[str, Any]] = next(
+        (
+            span['exon_structure']
+            for span in (record.get('genomic_spans') or {}).values()
+            if span.get('exon_structure')
+        ),
+        [],
+    )
+    by_number = {e['exon_number']: e for e in exons}
+    before, after = by_number.get(intron_number), by_number.get(intron_number + 1)
+    if before is None or after is None:
+        return None
+    return {
+        'transcript': transcript,
+        'intron': intron_number,
+        'introns_in_transcript': len(exons) - 1,
+        'last_exon_base': _coding_position(
+            before['transcript_end'], coding_start, coding_end
+        ),
+        'first_exon_base': _coding_position(
+            after['transcript_start'], coding_start, coding_end
+        ),
+    }
+
+
+# INTRON NAMES: DSPP (paper 136, variant 2194) was given as "g.1188C>G,
+# IVS2-3C>G", the g. counted from the start codon along a GenBank sequence.
+# Nothing resolves that g., and the IVS name was only ever a ClinVar search
+# term, so the variant came back all null although NM_014208.3:c.52-3C>G was
+# one exon boundary away.
+@function_tool
+def intron_boundaries(transcript: str, intron_number: int) -> dict[str, Any] | None:
+    """
+    The coding positions either side of an intron of a transcript, for writing
+    a change the paper names by intron number as a c. description.
+
+    transcript: a versioned transcript ("NM_000000.4").
+    intron_number: the intron as the paper numbers it; intron N lies between
+    exon N and exon N+1.
+
+    Returns
+    {
+      "transcript", "intron", "introns_in_transcript",
+      "last_exon_base": "c.300",    # "IVS4+1G>A" is c.300+1G>A
+      "first_exon_base": "c.301"   # "IVS4-2A>G" is c.301-2A>G
+    }
+    or None when the transcript has no such intron.
+    """
+    url = f'{VV_GENE2TRANSCRIPTSV1_ENDPOINT}/{quote(transcript, safe="")}'
+    session = _get_session_with_retries()
+    r = session.get(url, headers={'content-type': 'application/json'}, timeout=10)
+    r.raise_for_status()
+    return _intron_boundaries(r.json(), transcript, intron_number)
+
+
 @function_tool
 def transcripts_fitting_description(
     gene_symbol: str, hgvs_c: str, paper_protein_change: str | None = None
@@ -1238,8 +1316,9 @@ character goes wrong depends on the document's fonts, so there is no fixed list
 to check against: an operator arriving as a digit is one form ("c.98T 4G" or
 "c.3733T4G" for "c.98T>G"), a superscript or minus sign lost from a position is
 another. Separately, older papers are written to older conventions -- the
-reference base ahead of the position, "c.C2665G" for "c.2665C>G" -- which is not
-corruption but still is not HGVS.
+reference base ahead of the position, "c.C2665G" for "c.2665C>G", or a change
+named by its intron, "IVS4-2A>G" for the second base before exon 5 -- which is
+not corruption but still is not HGVS.
 
 So when a c./g./p. string does not read as valid HGVS, that is evidence about
 how the text reached you, not evidence that the variant cannot be resolved. Work
@@ -1276,6 +1355,10 @@ they were the input fields they stand in for:
       titles and aliases such changes by, as search terms for State 4
       ("deletion of exon 2" -> "exon 2 deletion", "EX2DEL"; "IVS3+1G>A" as
       written, since ClinVar keeps legacy names in aliases).
+An intron name with an offset and bases ("IVS3+1G>A", "IVS4-2A>G") is more
+than a search term: wherever it arrives -- in hgvs_c, in the variant string,
+beside other notations or alone -- it is the paper's coding notation, and
+State 3 writes it as a c. description (Intron names, there).
 The terms carry only what the words say -- the numbers, bases and residues in
 the text; an exon's bounds are not written from memory, and words about the
 individual (heterozygous, homozygous, de novo, maternal) are not part of the
@@ -1358,9 +1441,28 @@ STATE 3 — TRANSCRIPT-BASED PROJECTION
 ============================================================
 
 Condition:
-hgvs_c present, or a coding change readable from the variant string (State 0).
+hgvs_c present, or a coding change readable from the variant string (State 0),
+an intron name included.
 
 Action
+
+    Intron names. "IVSn+k" counts k bases into intron n from the end of exon
+    n, "IVSn-k" counts k bases back from the start of exon n+1. After step 1
+    has the transcript, call intron_boundaries(transcript, n): "IVSn+kX>Y" is
+    last_exon_base + "+k" + "X>Y", "IVSn-kX>Y" is first_exon_base + "-k" +
+    "X>Y" (first_exon_base c.301 makes "IVS4-2A>G" c.301-2A>G). The boundary
+    comes from the tool, never from memory, and the description then goes
+    through steps 2 to 5 like any other hgvs_c. A paper may count its introns
+    on another exon numbering than the transcript's, and one stated base fits
+    a wrong boundary one time in four: when VariantValidator rejects the
+    description, the intron number did not fit this transcript -- do not try
+    its neighbours, go to State 4 with the name as a search term. When it
+    maps, say the conversion in basis ("IVS4-2 is c.301-2: exon 5 of
+    NM_000000.4 starts at c.301"); confidence is medium at most unless another
+    notation of the paper resolves to the same allele.
+    An intron name counts from an exon boundary, not from wherever the paper
+    starts its numbering, so the numbering check of State 0 does not hold it
+    back, even beside a g. or c. position that check refuses to project.
 
     Numbering. When State 0 found the paper's position outside the residue's
     window, project the window's three positions instead, each with the
@@ -1648,6 +1750,7 @@ agent = Agent(
         allele_registry_resolver,
         gnomad_style_ids_from_variant_validator,
         transcripts_fitting_description,
+        intron_boundaries,
         clinvar_lookup,
         dbsnp_lookup,
     ],
