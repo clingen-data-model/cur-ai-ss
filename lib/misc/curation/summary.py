@@ -411,6 +411,8 @@ def build_curation_row(paper_id: int, session: Session) -> list[CurationSummaryR
                 # 3. Exon
                 if variant.annotated_variant and variant.annotated_variant.exon:
                     variant_parts.append(f'Exon: {variant.annotated_variant.exon}')
+                if variant.annotated_variant and variant.annotated_variant.intron:
+                    variant_parts.append(f'Intron: {variant.annotated_variant.intron}')
 
                 # 4. gnomAD MAF
                 if variant.annotated_variant:

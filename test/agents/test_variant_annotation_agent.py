@@ -226,6 +226,7 @@ _VEP_ANSWER = [
                 'mane_select': 'NM_025103.4',
                 'impact': 'HIGH',
                 'exon': '14-19/20',
+                'intron': '13-19/19',
                 'consequence_terms': ['feature_truncation'],
             }
         ]
@@ -275,6 +276,7 @@ def test_large_deletion_asks_neither_source_for_spliceai(monkeypatch):
     assert 'SpliceAI' not in vep.urls[0]
     assert 'REVEL=1' in vep.urls[0]
     assert result.exon == '14-19/20'
+    assert result.intron == '13-19/19'
     assert result.spliceai is None
 
 

@@ -286,6 +286,7 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
               />
               <ReadOnlyRow label="SpliceAI" value={formatSpliceAI(annotated.spliceai) ?? 'N/A'} noEvidence />
               <ReadOnlyRow label="Exon" value={annotated.exon ?? 'N/A'} noEvidence />
+              <ReadOnlyRow label="Intron" value={annotated.intron ?? 'N/A'} noEvidence />
               <ReadOnlyRow label="VEP Consequence" value={annotated.vep_consequence ?? 'N/A'} noEvidence />
 
               <AnnotationSection title="gnomAD" links={populationLinks(annotated)} />

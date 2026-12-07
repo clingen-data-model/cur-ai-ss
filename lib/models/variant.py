@@ -576,6 +576,7 @@ class AnnotatedVariant(BaseModel):
     submissions: Optional[int] = None
     stars: Optional[int] = None
     exon: Optional[str] = None
+    intron: Optional[str] = None
     vep_consequence: Optional[str] = None
     revel: Optional[float] = None
     alphamissense_class: Optional[str] = None
@@ -609,6 +610,7 @@ class AnnotatedVariantResp(BaseModel):
     submissions: Optional[int] = None
     stars: Optional[int] = None
     exon: Optional[str] = None
+    intron: Optional[str] = None
     vep_consequence: Optional[str] = None
     revel: Optional[float] = None
     alphamissense_class: Optional[str] = None
@@ -644,6 +646,9 @@ class AnnotatedVariantDB(Base):
 
     # VEP
     exon: Mapped[str | None] = mapped_column(String, nullable=True)
+    # VEP's intron number (N/total) on the same transcript: a splice-site or
+    # intronic variant has this and no exon, a multi-exon deletion has both.
+    intron: Mapped[str | None] = mapped_column(String, nullable=True)
     vep_consequence: Mapped[str | None] = mapped_column(String, nullable=True)
     revel: Mapped[float | None] = mapped_column(Float, nullable=True)
     alphamissense_class: Mapped[str | None] = mapped_column(String, nullable=True)
