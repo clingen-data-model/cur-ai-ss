@@ -373,6 +373,7 @@ def _vep_annotations(
 
     # Populate fields
     result_variant.exon = tx.get('exon')
+    result_variant.intron = tx.get('intron')
     result_variant.vep_consequence = ', '.join(tx.get('consequence_terms', [])) or None
     result_variant.revel = tx.get('revel')
     result_variant.alphamissense_class = tx.get('alphamissense', {}).get('am_class')

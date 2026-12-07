@@ -1015,6 +1015,7 @@ def test_get_variants_harmonized_and_enriched(client, db_session, seeded_paper):
         submissions=15,
         stars=3,
         exon='1/24',
+        intron='1/23',
         revel=0.89,
         alphamissense_class='likely_pathogenic',
         alphamissense_score=0.75,
@@ -1081,6 +1082,7 @@ def test_get_variants_harmonized_and_enriched(client, db_session, seeded_paper):
     assert v['annotated_variant']['submissions'] == 15
     assert v['annotated_variant']['stars'] == 3
     assert v['annotated_variant']['exon'] == '1/24'
+    assert v['annotated_variant']['intron'] == '1/23'
     assert v['annotated_variant']['revel'] == 0.89
     assert v['annotated_variant']['alphamissense_class'] == 'likely_pathogenic'
     assert v['annotated_variant']['alphamissense_score'] == 0.75
