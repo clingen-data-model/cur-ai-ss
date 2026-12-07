@@ -189,7 +189,14 @@ Classify the paper into at MOST two of the following types:
 3. **Gene-Disease Relationship Extraction**
 Extract the disease name and mode of inheritance associated with this gene in the paper:
 - **disease_name**: The name or description of the disease/phenotype caused by variants in this gene (e.g., "Stargardt disease", "retinitis pigmentosa", "dilated cardiomyopathy"). Extract from the abstract, introduction, or case descriptions.
-- **disease_inheritance_mode**: The primary mode of inheritance for this gene-disease relationship as stated or implied in the paper (e.g., "Autosomal Recessive", "Autosomal Dominant", "X-linked Recessive"). Extract from the abstract or clinical findings.
+- **disease_inheritance_mode**: The mode of inheritance of this gene-disease relationship as the paper states it or as its cases show it, taken over the whole paper rather than from one family. Extract from the abstract, the clinical findings and the genotypes of the affected individuals. One of:
+    - Dominant: one variant copy is enough to cause the disease, and the paper reports no affected individual with two.
+    - Recessive: the disease needs two variant copies (homozygous or compound heterozygous); carriers of one copy are unaffected.
+    - Semi-dominant: the paper reports both. Individuals with one variant copy are affected, and individuals with two copies are affected too, with a different, earlier or more severe phenotype. Choose it whenever the paper describes affected heterozygotes alongside affected homozygotes or compound heterozygotes for this gene, whether it uses the word "semidominant", calls the two a dominant and a recessive form of the disease, or draws no such contrast itself. A recessive disease whose carriers are healthy or show only a subclinical finding stays Recessive.
+    - X-linked: the gene is on the X chromosome.
+    - Somatic Mosaicism: the variant is in a subset of the individual's cells, not the germline.
+    - Mitochondrial: the variant is in mitochondrial DNA.
+    - Unknown: the paper does not let the mode be determined.
 - Include basis that identifies where in the paper this information was found.
 - Both fields are EvidenceBlocks: give citations into the paper text, each an
   {"anchor", "quote"} pair where anchor is a block id copied exactly as printed in
