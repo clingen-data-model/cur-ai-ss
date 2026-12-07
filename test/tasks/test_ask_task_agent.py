@@ -93,3 +93,39 @@ async def test_every_supported_task_type_resolves_to_an_agent(task_type):
 @pytest.mark.parametrize('task_type', sorted(QA_UNSUPPORTED_TASK_TYPES, key=str))
 async def test_every_unsupported_task_type_resolves_to_none(task_type):
     assert _agent_for_task_type(task_type, paper_id=1) is None
+
+
+def test_the_chat_tool_takes_exactly_the_askable_steps():
+    """Which steps can be asked is stated by the tool's own schema, not left
+    to a list elsewhere in the instructions: the chat told a curator that
+    Individual Demographics could not be questioned (paper 197, 2026-12-07)."""
+    from lib.agents.chat_agent import make_chat_agent
+
+    tool = next(
+        t
+        for t in make_chat_agent(paper_id=1, user_id=1).tools
+        if t.name == 'ask_extraction_agent'
+    )
+    schema = tool.params_json_schema
+    task_type = schema['properties']['task_type']
+    values = (
+        schema['$defs'][task_type['$ref'].rsplit('/', 1)[-1]]
+        if '$ref' in task_type
+        else task_type
+    )['enum']
+
+    assert set(values) == {
+        t.value for t in TaskType if t not in QA_UNSUPPORTED_TASK_TYPES
+    }
+    assert TaskType.INDIVIDUAL_DEMOGRAPHICS.value in values
+
+
+def test_the_chat_instructions_name_every_step_that_cannot_be_asked():
+    from lib.agents.chat_agent import CHAT_AGENT_INSTRUCTIONS
+
+    sentence = CHAT_AGENT_INSTRUCTIONS.split('The only steps that cannot be asked are')[
+        1
+    ].split(':')[0]
+    for task_type in TaskType:
+        named = f'"{task_type.label}"' in sentence
+        assert named == (task_type in QA_UNSUPPORTED_TASK_TYPES), task_type

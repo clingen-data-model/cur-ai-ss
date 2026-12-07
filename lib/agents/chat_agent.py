@@ -11,6 +11,7 @@ as it did in the deleted lib/agents/chat_routing_agent.py.
 
 import json
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 from agents import Agent, RunContextWrapper, function_tool
@@ -70,6 +71,20 @@ _ASKABLE_TASK_TYPES = [t for t in TaskType if t not in QA_UNSUPPORTED_TASK_TYPES
 _ASKABLE_TASK_TYPE_LIST = '\n'.join(
     f'- "{t.value}" (shown to curators as "{t.label}"): {t.description}'
     for t in _ASKABLE_TASK_TYPES
+)
+# The steps ask_extraction_agent takes, as the type of its own parameter, so
+# the tool's schema says which steps can be asked instead of pointing at a
+# list elsewhere in the instructions. The model once told a curator that
+# Individual Demographics could not be questioned, without calling the tool,
+# though the step was on that list (paper 197, 2026-12-07).
+AskableTaskType = StrEnum(  # type: ignore[misc]
+    'AskableTaskType', {t.name: t.value for t in _ASKABLE_TASK_TYPES}
+)
+# The other side of the same line, by the names curators see, so "cannot be
+# asked" is something the instructions state, never something to infer from
+# a step's absence.
+_NOT_ASKABLE_LABELS = ', '.join(
+    f'"{t.label}"' for t in TaskType if t in QA_UNSUPPORTED_TASK_TYPES
 )
 
 
@@ -226,7 +241,7 @@ def _make_list_entities_tool(paper_id: int) -> Any:
 def _make_ask_extraction_agent_tool(paper_id: int) -> Any:
     @function_tool
     async def ask_extraction_agent(
-        task_type: TaskType,
+        task_type: AskableTaskType,
         question: str,
         family_id: int | None = None,
         patient_id: int | None = None,
@@ -241,7 +256,8 @@ def _make_ask_extraction_agent_tool(paper_id: int) -> Any:
         specific step's reasoning (e.g. "why did variant extraction call this
         a frameshift?", "why didn't HPO linking match this phenotype?").
 
-        task_type MUST be one of the askable types listed in your instructions.
+        task_type is the step to ask; every step this tool can ask is a
+        value of that parameter.
 
         For an entity-scoped step, first call list_paper_entities and pass the
         matched row's id in the right field (family_id/patient_id/
@@ -249,14 +265,13 @@ def _make_ask_extraction_agent_tool(paper_id: int) -> Any:
         scope enqueue_task uses. Leave every id null for a paper-wide step.
         Returns the agent's answer, or a message explaining why none is
         available (step hasn't run yet, or has no conversation to consult)."""
-        if task_type in QA_UNSUPPORTED_TASK_TYPES:
-            return f'"{task_type.label}" has no agent conversation to consult.'
+        step = TaskType(task_type.value)
 
         with session_scope() as session:
             task = (
                 session.query(TaskDB)
                 .filter(
-                    TaskDB.type == task_type,
+                    TaskDB.type == step,
                     TaskDB.paper_id == paper_id,
                     TaskDB.family_id == family_id,
                     TaskDB.patient_id == patient_id,
@@ -268,10 +283,10 @@ def _make_ask_extraction_agent_tool(paper_id: int) -> Any:
                 .first()
             )
             if task is None:
-                return f'No "{task_type.label}" step found for that scope.'
+                return f'No "{step.label}" step found for that scope.'
             task_id = task.id
 
-        return await ask_task_agent(task_id, task_type, paper_id, question)
+        return await ask_task_agent(task_id, step, paper_id, question)
 
     return ask_extraction_agent
 
@@ -552,6 +567,10 @@ current data alone -- call ask_extraction_agent so the actual agent that did
 that work answers from its own memory of what it considered. task_type MUST
 be one of these askable types:
 {_ASKABLE_TASK_TYPE_LIST}
+Those are all of them, and the tool's task_type parameter accepts exactly
+those. The only steps that cannot be asked are {_NOT_ASKABLE_LABELS}:
+they keep no conversation. Never tell the curator that any other step cannot
+be asked; ask it.
 Resolve an entity-scoped question's target the same way as an ACTION (call
 list_paper_entities, match it, pass the matched id). If it returns
 that no task/conversation is available, say so rather than falling back to a
