@@ -109,7 +109,7 @@ export function UnassociatedVariantsTab({
             onClick={() => row.toggleExpanded()}
             hoverContent={<VariantHoverCardContent variant={row.original} />}
           >
-            <VariantLabel description={row.original.variant_description} hgvsP={row.original.hgvs_p} />
+            <VariantLabel variant={row.original} />
           </EntityLink>
         ),
       },
