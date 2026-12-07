@@ -27,10 +27,19 @@ const HGVS_CHANGE_OPERATORS = ['>', 'del', 'dup', 'ins', 'inv', 'con', '='] as c
 // space, so one means the value was copied out of a broken table cell.
 const UNSPACED_IDENTIFIER_FIELDS = [...HARMONIZED_IDENTIFIER_FIELDS, 'hgvs_p'] as const
 
-/** True if harmonization produced at least one usable identifier. */
-export function isHarmonized(harmonized: HarmonizedLike): boolean {
+// What places a variant on the genome, and so what the failed-to-harmonize
+// warning asks for. HGVS c. is not among them: when a description does not
+// fit its transcript, harmonization comes back with the paper's own c. and
+// nothing else ("c.891+1G>T" where the exon ends at c.892; paper 1,
+// 2026-12-07), and the warning stayed silent while it counted c. The backend's
+// is_harmonized still counts it, since annotation can ask ClinVar and VEP by
+// HGVS c.
+const GENOMIC_IDENTIFIER_FIELDS = ['gnomad_style_coordinates', 'hgvs_g', 'rsid', 'caid'] as const
+
+/** True if harmonization placed the variant on the genome. */
+export function isPlacedOnGenome(harmonized: HarmonizedLike): boolean {
   if (!harmonized) return false
-  return HARMONIZED_IDENTIFIER_FIELDS.some((field) => harmonized[field])
+  return GENOMIC_IDENTIFIER_FIELDS.some((field) => harmonized[field])
 }
 
 /** Harmonized identifiers that are not well-formed, keyed by field name.
@@ -62,11 +71,12 @@ export function malformedIdentifiers(harmonized: HarmonizedLike): Record<string,
  * Harmonized tab (see VariantDetailPanel) instead of the paper-level Rerun
  * Agent dialog. */
 export function harmonizationWarning(harmonized: HarmonizedLike): string | null {
-  if (!isHarmonized(harmonized)) {
+  if (!isPlacedOnGenome(harmonized)) {
     return (
-      'Harmonization produced no gnomAD coordinates, rsID, CAID or HGVS g./c. ' +
-      'for this variant, so it could not be annotated. Use the Re-harmonize ' +
-      'button on the Harmonized tab to try again.'
+      'Harmonization could not place this variant on the genome: it produced ' +
+      'no gnomAD coordinates, HGVS g., rsID or CAID, so its annotations are ' +
+      'missing or incomplete. Check the description against the paper, or ' +
+      'use the Re-harmonize button on the Harmonized tab to try again.'
     )
   }
 
