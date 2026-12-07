@@ -4,6 +4,7 @@
 import pytest
 
 from lib.agents.segregation_analysis_computed_agent import (
+    SEGREGATION_ANALYSIS_COMPUTED_INSTRUCTIONS,
     lod_score,
     minimum_criteria,
     points,
@@ -161,6 +162,42 @@ def test_scoring_method_gives_none_for_unknown_or_non_mendelian(
 ) -> None:
     """Anything not dominant used to score as Recessive, Unknown included."""
     assert scoring_method(values)['scoring_method'] == method
+
+
+@pytest.mark.parametrize(
+    ('values', 'paper_mode', 'method', 'from_paper'),
+    [
+        # The links name no mechanism: the paper's gene-disease mode decides.
+        (['Unknown'], 'Dominant', 'Dominant', True),
+        (['Unknown', 'Unknown'], 'Semi-dominant', 'Semidominant', True),
+        (['Unknown', 'Unknown', 'Recessive'], 'X-linked', 'X-linked', True),
+        # A mode with no formula, or none, leaves the family unscored.
+        (['Unknown'], 'Unknown', None, False),
+        (['Unknown'], 'Mitochondrial', None, False),
+        (['Unknown'], None, None, False),
+        # The links' own mechanism wins over the paper's.
+        (['Recessive', 'Unknown', 'Recessive'], 'Dominant', 'Recessive', False),
+        # Not Mendelian is a statement, not a gap: the paper's mode is not used.
+        (['Mitochondrial'], 'Dominant', None, False),
+        ([], 'Dominant', None, False),
+    ],
+)
+def test_unknown_links_are_scored_by_the_papers_mode(
+    values: list[str], paper_mode: str | None, method: str | None, from_paper: bool
+) -> None:
+    """A family whose links were all Unknown was not scored (a cohort paper's
+    single carrier, a variant of uncertain significance in two relatives)."""
+    result = scoring_method(values, paper_mode)
+    assert result['scoring_method'] == method
+    assert result['from_paper_mode'] is from_paper
+
+
+def test_an_unscored_family_still_reports_its_affected_carriers() -> None:
+    """Every count of an unscored family used to be 0, which hid two tested
+    affected carriers the pipeline had found."""
+    assert (
+        'affected_count is still reported' in SEGREGATION_ANALYSIS_COMPUTED_INSTRUCTIONS
+    )
 
 
 def test_no_scoring_method_fails_the_minimum_instead_of_raising() -> None:

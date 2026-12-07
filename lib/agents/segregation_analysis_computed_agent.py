@@ -9,7 +9,7 @@ from lib.agents.base_instructions import BASE_SYSTEM_INSTRUCTIONS
 from lib.agents.core_extraction_rules import FLAG_RULES
 from lib.agents.model_facing import model_facing_output
 from lib.agents.model_factory import decision_model_settings, extraction_model
-from lib.models.patient_variant_occurrences import TestingMethod
+from lib.models.patient_variant_occurrences import Inheritance, TestingMethod
 from lib.models.segregation_analysis import (
     SegregationAnalysisComputedOutput,
     SequencingMethodology,
@@ -51,11 +51,20 @@ _TESTING_TO_METHODOLOGY = {
 }
 
 
-def scoring_method(inheritance_values: list[str]) -> dict:
+def scoring_method(
+    inheritance_values: list[str], paper_inheritance_mode: str | None = None
+) -> dict:
     """The ClinGen scoring method from the most frequent inheritance value
-    across the family's links: Dominant, X-linked, Semidominant or Recessive;
-    anything else -- Unknown, Mitochondrial, Somatic Mosaicism -- gives no
-    method, so the family is not scored.
+    across the family's links: Dominant, X-linked, Semidominant or Recessive.
+
+    When that value is Unknown, the method is the paper's gene-disease mode
+    (``paper_inheritance_mode``) if it has a formula, and the result says so
+    (``from_paper_mode``). The occurrence agent leaves a link Unknown when the
+    paper calls the variant uncertain or does not name it the cause, which is
+    a statement about the variant, not about how the disease is transmitted;
+    until 2026-12-07 such a family was not scored at all. Mitochondrial and
+    Somatic Mosaicism are not Mendelian and never fall back. With no method
+    the family is not scored.
 
     Until 2026-11-23 anything not dominant scored as Recessive (a family
     whose links mostly said Unknown got the recessive formula), and X-linked
@@ -66,6 +75,7 @@ def scoring_method(inheritance_values: list[str]) -> dict:
     if not inheritance_values:
         return {
             'scoring_method': None,
+            'from_paper_mode': False,
             'reasoning': 'No variant links found; cannot determine scoring method',
         }
 
@@ -73,22 +83,42 @@ def scoring_method(inheritance_values: list[str]) -> dict:
     most_common, count = counts.most_common(1)[0]
     method = _SCORING_METHODS.get(most_common)
     tally = f'Most frequent inheritance: {most_common} ({count} of {len(inheritance_values)} links)'
-    if method is None:
+    if method is not None:
         return {
-            'scoring_method': None,
-            'reasoning': f'{tally}, which has no ClinGen segregation formula; the family is not scored',
+            'scoring_method': method,
+            'from_paper_mode': False,
+            'reasoning': f'{tally} → {method} scoring',
         }
-    return {'scoring_method': method, 'reasoning': f'{tally} → {method} scoring'}
+
+    paper_method = _SCORING_METHODS.get(paper_inheritance_mode or '')
+    if most_common == Inheritance.unknown.value and paper_method is not None:
+        return {
+            'scoring_method': paper_method,
+            'from_paper_mode': True,
+            'reasoning': (
+                f"{tally}; the paper's inheritance mode for the gene-disease "
+                f'relationship is {paper_inheritance_mode} → {paper_method} scoring'
+            ),
+        }
+    return {
+        'scoring_method': None,
+        'from_paper_mode': False,
+        'reasoning': f'{tally}, which has no ClinGen segregation formula; the family is not scored',
+    }
 
 
 @function_tool
-def compute_scoring_method(inheritance_values: list[str]) -> dict:
+def compute_scoring_method(
+    inheritance_values: list[str], paper_inheritance_mode: str | None
+) -> dict:
     """Derive the ClinGen scoring method (Dominant, X-linked, Semidominant or
-    Recessive) from the family's inheritance values; null when the most
-    frequent value is Unknown or not Mendelian, and then the family is not
-    scored. Semidominant is resolved to Dominant or Recessive with
+    Recessive) from the family's inheritance values. When they are mostly
+    Unknown, the paper's inheritance mode decides (from_paper_mode is then
+    true); the method is null when neither gives one, and then the family is
+    not scored. Pass paper_inheritance_mode from the family data, unchanged.
+    Semidominant is resolved to Dominant or Recessive with
     choose_semidominant_model before counting is final."""
-    return scoring_method(inheritance_values)
+    return scoring_method(inheritance_values, paper_inheritance_mode)
 
 
 # Broadest first: the SOP awards more points when the linkage interval was
@@ -439,15 +469,16 @@ Task: Compute segregation analysis metrics for a family using ClinGen LOD score 
 INPUT (the paper text above, and this family's data from the database):
 1. Family structure (family identifier, patients with their affected/proband status, relationships,
    and each patient's genotype for each segregating variant -- see GENOTYPES), plus
-   segregating_variant_ids and sequencing_methods (the testing methods that set the
-   methodology, and their source)
+   segregating_variant_ids, sequencing_methods (the testing methods that set the
+   methodology, and their source) and paper_inheritance_mode (the mode recorded
+   for the paper's gene-disease relationship, or null)
 2. Patient-variant links (which patients carry the variant, with zygosity, inheritance pattern, and testing methods)
 3. Extracted segregation evidence (published LOD score if available, and has_unexplainable_non_segregations, a true/false value)
 
 Flags raised by other steps are never part of the input; who was tested comes only from the genotype field.
 
 You have access to six tools:
-- compute_scoring_method: Derives the ClinGen scoring method (Dominant, X-linked, Semidominant or Recessive) from the inheritance values in the patient-variant links
+- compute_scoring_method: Derives the ClinGen scoring method (Dominant, X-linked, Semidominant or Recessive) from the inheritance values in the patient-variant links, or from paper_inheritance_mode when those are mostly Unknown
 - choose_semidominant_model: For a Semidominant family, picks Dominant or Recessive from its counts under both
 - compute_sequencing_methodology: Derives the sequencing methodology from the testing methods in sequencing_methods
 - check_minimum_criteria: Evaluates if family meets ClinGen size/segregation requirements
@@ -458,7 +489,11 @@ Your task:
 
 0. **Determine scoring method** (call compute_scoring_method tool first):
    - Collect all `inheritance` values from the patient-variant links
-   - Pass them to `compute_scoring_method` to get the scoring method (Dominant or Recessive) and basis
+   - Pass them to `compute_scoring_method`, with `paper_inheritance_mode`
+     unchanged, to get the scoring method and basis
+   - When it reports from_paper_mode true, the links did not name a mechanism
+     and the method is the paper's mode: score the family by it as usual, say
+     so in the basis, and raise an inferred flag naming the mode used
    - Use this scoring method for all subsequent steps. X-linked follows the
      Dominant rules, with the affected-father adjustment in step 1.
    - Semidominant: count the family twice -- once by the Dominant rules
@@ -469,11 +504,16 @@ Your task:
      a family with two variants, count carriers of one variant only (the one
      that gives more segregations); a biallelic member counts toward it only
      when they carry that variant and sit between two carriers of it.
-   - When it returns null (the family's inheritance is mostly Unknown, or not
-     Mendelian), the family is not scored: count nothing (all counts 0), still
-     call the remaining tools with scoring_method null -- the minimum criteria
-     then fail and points are 0, unless a published LOD stands on its own --
-     and raise an unresolved flag naming the inheritance values
+   - When it returns null (the family's inheritance is mostly Unknown with no
+     paper mode to score by, or not Mendelian), the family is not scored:
+     segregation_count and unaffected_count are 0, since both depend on the
+     model. affected_count is still reported, because who is affected and
+     carries the variant does not: the proband plus each other affected person
+     who is a "tested carrier" of a segregating variant (see GENOTYPES), each
+     named in the basis. Still call the remaining tools with scoring_method
+     null -- the minimum criteria then fail and points are 0, unless a
+     published LOD stands on its own -- and raise an unresolved flag naming
+     the inheritance values
 
 0.5. **Determine sequencing methodology** (call compute_sequencing_methodology tool):
    - Pass `sequencing_methods.testing_methods` and `sequencing_methods.source`
@@ -618,10 +658,13 @@ FLAGS for this task. Kinds:
   unknown affected status, an obligate carrier counted untested, twins of
   unstated type, siblings left out because the variants are not phased, a
   methodology or segregating variants taken without a linked proband, an
-  affected parent taken from the paper's words without their genotype.
+  affected parent taken from the paper's words without their genotype, a
+  scoring method taken from the paper's inheritance mode because the links
+  were Unknown.
 - conflict: a count the extracted LOD score disagrees with.
 - unresolved: no scoring method, because the family's inheritance is mostly
-  Unknown or not Mendelian, so the family is not scored.
+  Unknown with no paper mode to score by, or not Mendelian, so the family is
+  not scored.
 Not: a methodology defaulted to the conservative row (the rule decides it),
 a non-segregation treated as explained (the evidence extractor raises that), nor
 the genotypes and statuses you were given. "about" is a member's identifier
