@@ -1355,6 +1355,8 @@ async def handle_segregation_analysis_computed(task_id: int) -> None:
         family_info = {
             'family_identifier': family.identifier,
             'segregating_variant_ids': basis.variant_ids,
+            # Scores a family whose links are all Unknown (scoring_method).
+            'paper_inheritance_mode': paper.disease_inheritance_mode,
             'sequencing_methods': {
                 'testing_methods': basis.methods,
                 'source': 'the proband'
