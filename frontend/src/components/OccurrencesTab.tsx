@@ -329,7 +329,7 @@ export function OccurrencesTab({
                   onClick={() => toggleExpanded(line, 'variant')}
                   hoverContent={<VariantHoverCardContent variant={line.variant} />}
                 >
-                  <VariantLabel description={line.variant.variant_description} hgvsP={line.variant.hgvs_p} />
+                  <VariantLabel variant={line.variant} />
                 </EntityLink>
                 {/* Why the two are a compound-het pair. Each half carries
                     the same block; the first line shows it. */}

@@ -267,7 +267,7 @@ function StepDetail({
             {step.lines.map((line, index) => (
               <span key={line.occurrence.id}>
                 {index > 0 && <span className="font-normal text-muted-foreground"> and </span>}
-                <VariantLabel description={line.variant.variant_description} hgvsP={line.variant.hgvs_p} />
+                <VariantLabel variant={line.variant} />
               </span>
             ))}
           </h3>
