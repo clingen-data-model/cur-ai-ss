@@ -1,27 +1,42 @@
-/* All variant fields, editable where Streamlit allows it -- the SPA analog
- * of lib/ui/paper/variants.py's per-variant expander:
- * - Raw: extracted fields, read-only (Streamlit disables these too), with
- *   evidence popovers
- * - Harmonized: editable, backed by one shared reasoning block (no per-field
- *   evidence/note -- matches VariantUpdateRequest.harmonized_variant)
+/* Every field of one variant, in three tabs:
+ * - Identity: each identifier as the paper printed it (read-only, with its
+ *   evidence) beside its harmonized form (editable, each edit with a forced
+ *   note), and a mark where the two differ. The six harmonized fields share
+ *   one reasoning block (harmonization gives one basis for the variant), and
+ *   each row adds its own field's edit to it: who, when and the note. The
+ *   paper's accessions and build, which harmonization has no form of, follow,
+ *   the empty ones folded into one line
  * - Properties: editable, each with its own evidence + human-edit-note
  * - Annotations: read-only ClinVar/gnomAD/in-silico display, looked up
- *   rather than extracted, so no evidence icons
+ *   rather than extracted, so no evidence icons. In-silico scores are graded
+ *   against seqr's colour ranges (lib/predictorBands.ts)
  */
+import { SECTION_LABEL_CLASSNAME, SectionLabel } from '@/components/SectionLabel'
+import { OutLink } from '@/components/OutLink'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { TriangleAlert } from 'lucide-react'
+import { ChevronRight, ExternalLink as ExternalLinkIcon, TriangleAlert } from 'lucide-react'
 import { updateVariantPapersPaperIdVariantsVariantIdPatch } from '@/api/generated'
 import type { HarmonizedVariantUpdate, VariantResp, VariantUpdateRequest } from '@/api/generated/types.gen'
 import {
   EditableSelectRow,
   EditableSwitchRow,
   ReadOnlyRow,
-  SimpleTextRow,
+  EditableTextControl,
+  FIELD_ROW_CLASSNAME,
 } from '@/components/EditableField'
+import {
+  EvidencePopover,
+  TRIGGER_CLASSNAME,
+  ViewEvidenceButton,
+  type EvidenceLike,
+} from '@/components/EvidencePopover'
+import { Hint } from '@/components/Hint'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { VariantLabel } from '@/components/VariantLabel'
 import { ScopedRerunButton } from '@/components/ScopedRerunButton'
 import { VARIANT_TYPE_OPTIONS } from '@/lib/variantType'
 import {
@@ -36,10 +51,17 @@ import {
   populationLinks,
 } from '@/lib/variantLinks'
 import { formatGnomadPopulation } from '@/lib/gnomadPopulations'
-import { formatAf } from '@/lib/alleleFrequency'
+import { formatAf, formatOneIn } from '@/lib/alleleFrequency'
+import { differsFromPaper } from '@/lib/variantCompare'
 import { formatSpliceAI } from '@/lib/spliceai'
 import { harmonizationWarning } from '@/lib/harmonization'
 import { apiErrorMessage } from '@/lib/apiError'
+import { isLowCoverage } from '@/lib/predictorBands'
+import { AlphaMissenseClass, ClinVarSignificance, PredictorScore, ReviewStars } from '@/components/VariantAnnotationMarks'
+
+// Wide enough for a full HGVS g. ("NC_000002.12:g.108929288C>T"), in a
+// monospaced face: identifiers are compared character by character.
+const IDENTIFIER_INPUT = 'w-full font-mono'
 
 function formatAlleleCounts(ac?: number | null, an?: number | null): string {
   if (ac == null || an == null) return 'N/A'
@@ -51,19 +73,13 @@ function formatAlleleCounts(ac?: number | null, an?: number | null): string {
 function AnnotationSection({ title, links, first }: { title: string; links: ExternalLink[]; first?: boolean }) {
   return (
     <div className={`flex items-baseline justify-between gap-2 mb-1 ${first ? 'mt-1' : 'mt-3'}`}>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{title}</p>
+      <SectionLabel>{title}</SectionLabel>
       {links.length > 0 && (
         <div className="flex flex-wrap justify-end gap-x-3 gap-y-0.5">
           {links.map((link) => (
-            <a
-              key={link.label}
-              href={link.href}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-primary hover:underline"
-            >
+            <OutLink key={link.label} href={link.href} className="text-xs">
               {link.label}
-            </a>
+            </OutLink>
           ))}
         </div>
       )}
@@ -71,12 +87,137 @@ function AnnotationSection({ title, links, first }: { title: string; links: Exte
   )
 }
 
+/** "likely_pathogenic" as "Likely pathogenic": the looked-up vocabularies
+ * arrive in snake case, several terms joined by "&". */
+function humanize(term: string | null | undefined): string | null {
+  if (!term) return null
+  const words = term.replace(/term.replaceAll('&', ', ').replaceAll('_', ' ')/g, ', ').replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** A harmonized identifier's record on its own database, as a row-end icon.
+ * Without a record it holds the icon's place, so the inputs stay in line. */
+function RecordLink({ href, label }: { href?: string | null; label: string }) {
+  if (!href) return <span aria-hidden className="size-6 shrink-0" />
+  return (
+    <Hint label={label}>
+      <a href={href} target="_blank" rel="noreferrer" aria-label={label} className={`${TRIGGER_CLASSNAME} shrink-0`}>
+        <ExternalLinkIcon className="size-3.5" />
+      </a>
+    </Hint>
+  )
+}
+
+// The Identity tab's columns: label, the paper's value, the harmonized one.
+// Side by side where the panel has the width; stacked, each under a small
+// caption, in a narrow pane (the occurrence review).
+const IDENTITY_GRID = 'grid gap-x-6 gap-y-1 @3xl:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.25fr)] @3xl:items-center'
+
+/** One identifier as the paper printed it beside what harmonization made of
+ * it, with a mark where the two do not say the same thing. One stop for the
+ * occurrence review's j/k; the paper's View in PDF comes first in the row,
+ * so that is what the review highlights. */
+function IdentityRow({
+  label,
+  paper,
+  harmonized,
+  differs,
+}: {
+  label: string
+  paper: EvidenceLike & { value?: string | null }
+  /** The harmonized cell, or nothing for a field harmonization has no form of. */
+  harmonized?: ReactNode
+  differs?: boolean
+}) {
+  return (
+    <div data-review-field className={`${IDENTITY_GRID} ${FIELD_ROW_CLASSNAME}`}>
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="w-20 shrink-0 text-xs text-muted-foreground @3xl:hidden">Paper</span>
+        <span
+          className={`min-w-0 flex-1 text-sm wrap-anywhere ${paper.value ? 'font-mono text-xs' : 'text-muted-foreground'}`}
+        >
+          {paper.value || 'Not given'}
+        </span>
+        <EvidencePopover block={paper} />
+        <ViewEvidenceButton block={paper} />
+      </div>
+      <div className="flex min-w-0 items-center gap-1">
+        {harmonized !== undefined && (
+          <>
+            <span className="w-20 shrink-0 text-xs text-muted-foreground @3xl:hidden">Harmonized</span>
+            {harmonized}
+          </>
+        )}
+      </div>
+      {differs && (
+        <p className="flex items-center gap-1 text-xs text-amber-700 @3xl:col-span-2 @3xl:col-start-2 dark:text-amber-400">
+          <TriangleAlert className="size-3.5 shrink-0" />
+          The harmonized value differs from the paper&apos;s. Check which the paper means.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** An allele frequency as its decimal, with "1 in N" beside it. */
+function AlleleFrequency({ af }: { af?: number | null }) {
+  const oneIn = formatOneIn(af)
+  return (
+    <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2 tabular-nums">
+      {oneIn && <span className="text-xs text-muted-foreground">about {oneIn}</span>}
+      {formatAf(af) ?? 'N/A'}
+    </span>
+  )
+}
+
+interface RawField {
+  label: string
+  block: EvidenceLike & { value?: string | null }
+}
+
+/** The paper's fields that harmonization has no counterpart for (its
+ * accessions and genome build): the ones the paper gave, then one line that
+ * unfolds the ones it did not. Folded rows are not rendered, so the occurrence review's
+ * j/k do not stop on a run of empty fields. */
+function RawFields({ fields }: { fields: RawField[] }) {
+  const [showEmpty, setShowEmpty] = useState(false)
+  const given = fields.filter((field) => field.block.value)
+  const empty = fields.filter((field) => !field.block.value)
+  const row = (field: RawField): ReactNode => (
+    <ReadOnlyRow key={field.label} label={field.label} value={field.block.value || 'N/A'} evidence={field.block} wrap />
+  )
+  return (
+    <>
+      {given.map(row)}
+      {empty.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={showEmpty}
+            onClick={() => setShowEmpty((open) => !open)}
+            className="mt-2 flex w-full min-w-0 items-start gap-1 whitespace-normal rounded py-1 text-left text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            <ChevronRight className={`mt-0.5 size-3.5 shrink-0 transition-transform ${showEmpty ? 'rotate-90' : ''}`} />
+            <span>
+              <span className="font-medium">Not given in the paper ({empty.length})</span>
+              {!showEmpty && <span>: {empty.map((field) => field.label).join(', ')}</span>}
+            </span>
+          </button>
+          {showEmpty && empty.map(row)}
+        </>
+      )}
+    </>
+  )
+}
+
 export function VariantDetailPanel({ paperId, variant }: { paperId: number; variant: VariantResp }) {
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState('raw')
+  const [activeTab, setActiveTab] = useState('identity')
   const harmonized = variant.harmonized_variant.value
   const annotated = variant.annotated_variant
   const warning = harmonizationWarning(harmonized)
+  const paperDescription = variant.variant_evidence.value
 
   const mutation = useMutation({
     mutationKey: ['paper-edit', paperId],
@@ -88,6 +229,8 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['variants', paperId] })
+      // A changed harmonized value queues Variant Annotation on the server.
+      queryClient.invalidateQueries({ queryKey: ['paper-tasks', paperId] })
       // Editing a variant sets updated_by_user_id, which backs the papers
       // table's touched_by filter -- without this, "worked on by" stays
       // stale until the 5-minute staleTime lapses on its own.
@@ -98,29 +241,100 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
 
   const save = (body: VariantUpdateRequest) => mutation.mutate(body)
   const saveHarmonized = (patch: HarmonizedVariantUpdate) => save({ harmonized_variant: patch })
+  // The six harmonized fields share one reasoning block, but an edit belongs
+  // to one of them: each row gets the block with that field's own edit (or
+  // none), so one edit does not mark all six rows as edited.
+  const harmonizedEvidence = (field: string) => {
+    const edit = harmonized?.field_edits?.[field]
+    return {
+      ...variant.harmonized_variant,
+      edited_by_name: edit?.edited_by_name ?? null,
+      edited_by_is_active: edit?.edited_by_is_active ?? null,
+      edited_at: edit?.edited_at ?? null,
+      human_edit_note: edit?.human_edit_note ?? null,
+    }
+  }
+
+  // The paper's coordinates with its build, as one value against the
+  // harmonized coordinates; the evidence is the coordinates' own.
+  const paperCoordinates = {
+    ...variant.genomic_coordinates_evidence,
+    value:
+      [variant.genomic_coordinates_evidence.value, variant.genome_build_evidence.value].filter(Boolean).join(', ') ||
+      null,
+  }
+  type HarmonizedField = 'gnomad_style_coordinates' | 'rsid' | 'caid' | 'hgvs_c' | 'hgvs_p' | 'hgvs_g'
+  const identityRow = (
+    label: string,
+    field: HarmonizedField,
+    paper: EvidenceLike & { value?: string | null },
+    link?: { href?: string | null; label: string },
+  ) => {
+    const evidence = harmonizedEvidence(field)
+    return (
+      <IdentityRow
+        label={label}
+        paper={paper}
+        // Coordinates are not compared: the paper's are free text, often on
+        // another build. Nor is HGVS g. unless the paper is known to be on
+        // GRCh38, the build harmonization writes: every position of a GRCh37
+        // paper differs, which says nothing about the harmonization.
+        differs={
+          field !== 'gnomad_style_coordinates' &&
+          (field !== 'hgvs_g' || /^(GRCh38|hg38)$/i.test(String(variant.genome_build_evidence.value ?? ''))) &&
+          differsFromPaper(paper.value, harmonized?.[field])
+        }
+        harmonized={
+          harmonized ? (
+            <>
+              <EditableTextControl
+                label={`Harmonized ${label}`}
+                value={harmonized[field] ?? ''}
+                evidence={evidence}
+                isSaving={mutation.isPending}
+                onSave={(value, note) => saveHarmonized({ [field]: value || null, human_edit_note: note })}
+                inputClassName={IDENTIFIER_INPUT}
+                grow
+                trailing={<RecordLink href={link?.href} label={link?.label ?? ''} />}
+              />
+              <EvidencePopover block={evidence} />
+              <ViewEvidenceButton block={evidence} />
+            </>
+          ) : (
+            <span className="text-sm text-muted-foreground">Not yet harmonized</span>
+          )
+        }
+      />
+    )
+  }
 
   return (
-    <div className="p-4 bg-muted/30">
-      <h4 className="text-sm font-semibold mb-2">Variant</h4>
+    <div className="@container p-4 bg-muted/30">
+      <div className="mb-3 max-w-2xl">
+        <h4 className="text-sm font-semibold">Variant</h4>
+        <p className="mt-1 font-mono text-sm wrap-anywhere">
+          <VariantLabel variant={variant} />
+        </p>
+        {paperDescription && paperDescription !== variant.variant_description && (
+          <p className="mt-0.5 text-xs text-muted-foreground wrap-anywhere">In the paper: {paperDescription}</p>
+        )}
+      </div>
       {warning && (
         <Alert variant="destructive" className="mb-3 max-w-2xl">
           <TriangleAlert />
-          <AlertDescription>{warning}</AlertDescription>
+          <AlertDescription>
+            {warning}
+          </AlertDescription>
         </Alert>
       )}
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => setActiveTab(value as string)}
-        className="max-w-2xl"
-      >
-        <div className="flex items-center justify-between">
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as string)}>
+        <div className={`flex items-center justify-between ${activeTab === 'identity' ? 'max-w-4xl' : 'max-w-2xl'}`}>
           <TabsList>
-            <TabsTrigger value="raw">Raw</TabsTrigger>
-            <TabsTrigger value="harmonized">Harmonized</TabsTrigger>
+            <TabsTrigger value="identity">Identity</TabsTrigger>
             <TabsTrigger value="properties">Properties</TabsTrigger>
             <TabsTrigger value="annotations">Annotations</TabsTrigger>
           </TabsList>
-          {activeTab === 'harmonized' && (
+          {activeTab === 'identity' && (
             <ScopedRerunButton
               paperId={paperId}
               taskType="Variant Harmonization"
@@ -140,104 +354,43 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
           )}
         </div>
 
-        <TabsContent value="raw" className="pt-3">
-          <ReadOnlyRow label="Variant Description" value={variant.variant_evidence.value ?? 'N/A'} evidence={variant.variant_evidence} />
-          <ReadOnlyRow label="Transcript" value={variant.transcript_evidence.value ?? 'N/A'} evidence={variant.transcript_evidence} />
-          <ReadOnlyRow label="Protein Accession" value={variant.protein_accession_evidence.value ?? 'N/A'} evidence={variant.protein_accession_evidence} />
-          <ReadOnlyRow label="Genomic Accession" value={variant.genomic_accession_evidence.value ?? 'N/A'} evidence={variant.genomic_accession_evidence} />
-          <ReadOnlyRow label="LRG Accession" value={variant.lrg_accession_evidence.value ?? 'N/A'} evidence={variant.lrg_accession_evidence} />
-          <ReadOnlyRow label="Gene Accession" value={variant.gene_accession_evidence.value ?? 'N/A'} evidence={variant.gene_accession_evidence} />
-          <ReadOnlyRow label="Genomic Coordinates" value={variant.genomic_coordinates_evidence.value ?? 'N/A'} evidence={variant.genomic_coordinates_evidence} />
-          <ReadOnlyRow label="Genome Build" value={variant.genome_build_evidence.value ?? 'N/A'} evidence={variant.genome_build_evidence} />
-          <ReadOnlyRow label="HGVS c." value={variant.hgvs_c_evidence.value ?? 'N/A'} evidence={variant.hgvs_c_evidence} />
-          <ReadOnlyRow label="HGVS p." value={variant.hgvs_p_evidence.value ?? 'N/A'} evidence={variant.hgvs_p_evidence} />
-          <ReadOnlyRow label="HGVS g." value={variant.hgvs_g_evidence.value ?? 'N/A'} evidence={variant.hgvs_g_evidence} />
-          <ReadOnlyRow label="rsID" value={variant.rsid_evidence.value ?? 'N/A'} evidence={variant.rsid_evidence} />
-          <ReadOnlyRow label="CAID" value={variant.caid_evidence.value ?? 'N/A'} evidence={variant.caid_evidence} />
+        <TabsContent value="identity" className="max-w-4xl pt-3">
+          <div className={`${IDENTITY_GRID} ${SECTION_LABEL_CLASSNAME} hidden border-b pb-1 @3xl:grid`}>
+            <span />
+            <span>In the paper</span>
+            <span>Harmonized</span>
+          </div>
+          <IdentityRow label="Description" paper={variant.variant_evidence} />
+          {identityRow('Coordinates', 'gnomad_style_coordinates', paperCoordinates, {
+            href: harmonized?.gnomad_style_coordinates ? gnomadUrl(harmonized.gnomad_style_coordinates) : null,
+            label: 'View in gnomAD',
+          })}
+          {identityRow('HGVS c.', 'hgvs_c', variant.hgvs_c_evidence)}
+          {identityRow('HGVS p.', 'hgvs_p', variant.hgvs_p_evidence)}
+          {identityRow('HGVS g.', 'hgvs_g', variant.hgvs_g_evidence)}
+          {identityRow('rsID', 'rsid', variant.rsid_evidence, {
+            href: isRsid(harmonized?.rsid) ? dbSnpUrl(harmonized.rsid) : null,
+            label: 'View in dbSNP',
+          })}
+          {identityRow('CAID', 'caid', variant.caid_evidence, {
+            href: isCaid(harmonized?.caid) ? clinGenUrl(harmonized.caid) : null,
+            label: 'View in ClinGen Allele Registry',
+          })}
+          <div className="max-w-2xl pt-2">
+            <RawFields
+              fields={[
+                { label: 'Transcript', block: variant.transcript_evidence },
+                { label: 'Protein Accession', block: variant.protein_accession_evidence },
+                { label: 'Genomic Accession', block: variant.genomic_accession_evidence },
+                { label: 'LRG Accession', block: variant.lrg_accession_evidence },
+                { label: 'Gene Accession', block: variant.gene_accession_evidence },
+                { label: 'Genome Build', block: variant.genome_build_evidence },
+              ]}
+            />
+          </div>
         </TabsContent>
 
-        <TabsContent value="harmonized" className="pt-3">
-          {harmonized ? (
-            <>
-              <SimpleTextRow
-                label="gnomAD-style coordinates"
-                value={harmonized.gnomad_style_coordinates ?? ''}
-                evidence={variant.harmonized_variant}
-                onSave={(value) => saveHarmonized({ gnomad_style_coordinates: value || null })}
-                caption={
-                  harmonized.gnomad_style_coordinates && (
-                    <a
-                      href={gnomadUrl(harmonized.gnomad_style_coordinates)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-primary hover:underline"
-                    >
-                      View in gnomAD
-                    </a>
-                  )
-                }
-              />
-              <SimpleTextRow
-                label="rsID"
-                value={harmonized.rsid ?? ''}
-                evidence={variant.harmonized_variant}
-                onSave={(value) => saveHarmonized({ rsid: value || null })}
-                caption={
-                  isRsid(harmonized.rsid) && (
-                    <a
-                      href={dbSnpUrl(harmonized.rsid)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-primary hover:underline"
-                    >
-                      View in dbSNP
-                    </a>
-                  )
-                }
-              />
-              <SimpleTextRow
-                label="CAID"
-                value={harmonized.caid ?? ''}
-                evidence={variant.harmonized_variant}
-                onSave={(value) => saveHarmonized({ caid: value || null })}
-                caption={
-                  isCaid(harmonized.caid) && (
-                    <a
-                      href={clinGenUrl(harmonized.caid)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-primary hover:underline"
-                    >
-                      View in ClinGen
-                    </a>
-                  )
-                }
-              />
-              <SimpleTextRow
-                label="HGVS c."
-                value={harmonized.hgvs_c ?? ''}
-                evidence={variant.harmonized_variant}
-                onSave={(value) => saveHarmonized({ hgvs_c: value || null })}
-              />
-              <SimpleTextRow
-                label="HGVS p."
-                value={harmonized.hgvs_p ?? ''}
-                evidence={variant.harmonized_variant}
-                onSave={(value) => saveHarmonized({ hgvs_p: value || null })}
-              />
-              <SimpleTextRow
-                label="HGVS g."
-                value={harmonized.hgvs_g ?? ''}
-                evidence={variant.harmonized_variant}
-                onSave={(value) => saveHarmonized({ hgvs_g: value || null })}
-              />
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">Harmonization not yet completed for this variant.</p>
-          )}
-        </TabsContent>
-
-        <TabsContent value="properties" className="pt-3">
+        <TabsContent value="properties" className="max-w-2xl pt-3">
           <EditableSelectRow
             label="Variant Type"
             value={variant.variant_type}
@@ -268,42 +421,118 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
 
         <TabsContent value="annotations" className="pt-3">
           {!annotated ? (
-            <p className="text-sm text-muted-foreground">Enrichment not yet completed for this variant.</p>
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              {Object.keys(harmonized?.field_edits ?? {}).length > 0
+                ? 'Editing a harmonized value cleared this variant\u2019s annotations, since they were looked up from the old value. They are being looked up again from the new one.'
+                : 'This variant has not been annotated yet.'}
+            </p>
           ) : (
-            <>
+            // One column in a narrow pane (the occurrence review), two where the
+            // table gives the panel its full width: ClinVar and gnomAD, the
+            // database records, beside the predictions.
+            <div className="grid max-w-2xl gap-x-12 @5xl:max-w-6xl @5xl:grid-cols-2">
+              <div>
               <AnnotationSection title="ClinVar" links={clinVarLinks(annotated)} first />
-              <ReadOnlyRow label="Pathogenicity" value={annotated.pathogenicity ?? 'N/A'} noEvidence />
+              <ReadOnlyRow
+                  noEvidence
+                  wrap
+                  label="Pathogenicity"
+                  value={<ClinVarSignificance significance={annotated.pathogenicity} />}
+                />
               <ReadOnlyRow label="Submissions" value={annotated.submissions ?? 'N/A'} noEvidence />
-              <ReadOnlyRow label="Review Status" value={annotated.stars != null ? '⭐'.repeat(annotated.stars) || '0⭐' : 'N/A'} noEvidence />
-
-              <AnnotationSection title="In Silico" links={inSilicoLinks(annotated)} />
-              <ReadOnlyRow label="REVEL" value={annotated.revel != null ? annotated.revel.toFixed(3) : 'N/A'} noEvidence />
-              <ReadOnlyRow label="AlphaMissense Class" value={annotated.alphamissense_class ?? 'N/A'} noEvidence />
               <ReadOnlyRow
                 noEvidence
-                label="AlphaMissense Score"
-                value={annotated.alphamissense_score != null ? annotated.alphamissense_score.toFixed(3) : 'N/A'}
+                label="Review Status"
+                value={annotated.stars != null ? <ReviewStars stars={annotated.stars} /> : 'N/A'}
               />
-              <ReadOnlyRow label="SpliceAI" value={formatSpliceAI(annotated.spliceai) ?? 'N/A'} noEvidence />
-              <ReadOnlyRow label="Exon" value={annotated.exon ?? 'N/A'} noEvidence />
-              <ReadOnlyRow label="Intron" value={annotated.intron ?? 'N/A'} noEvidence />
-              <ReadOnlyRow label="VEP Consequence" value={annotated.vep_consequence ?? 'N/A'} noEvidence />
 
               <AnnotationSection title="gnomAD" links={populationLinks(annotated)} />
-              <ReadOnlyRow label="Top-level AF" value={formatAf(annotated.gnomad_top_level_af) ?? 'N/A'} noEvidence />
+              <ReadOnlyRow
+                  noEvidence
+                  wrap
+                  label="Top-level AF"
+                  value={<AlleleFrequency af={annotated.gnomad_top_level_af} />}
+                />
               <ReadOnlyRow
                 noEvidence
+                wrap
                 label="Top-level Alleles (AC / AN)"
-                value={formatAlleleCounts(annotated.gnomad_ac, annotated.gnomad_an)}
+                value={
+                  <span className="inline-flex flex-wrap items-center justify-end gap-x-2 tabular-nums">
+                    {isLowCoverage(annotated.gnomad_ac, annotated.gnomad_an) && (
+                      <Hint label="Fewer than half of gnomAD's samples were called at this site, so the frequency rests on a smaller sample (seqr's low-coverage rule).">
+                        <span tabIndex={0} className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                          Low coverage
+                        </span>
+                      </Hint>
+                    )}
+                    {formatAlleleCounts(annotated.gnomad_ac, annotated.gnomad_an)}
+                  </span>
+                }
               />
-              <ReadOnlyRow label="Popmax AF" value={formatAf(annotated.gnomad_popmax_af) ?? 'N/A'} noEvidence />
+              <ReadOnlyRow
+                  noEvidence
+                  wrap
+                  label="Popmax AF"
+                  value={<AlleleFrequency af={annotated.gnomad_popmax_af} />}
+                />
               <ReadOnlyRow label="Popmax Population" value={formatGnomadPopulation(annotated.gnomad_popmax_population)} noEvidence />
               <ReadOnlyRow
                 noEvidence
                 label="Popmax Alleles (AC / AN)"
                 value={formatAlleleCounts(annotated.gnomad_popmax_ac, annotated.gnomad_popmax_an)}
               />
-            </>
+              </div>
+              <div className="max-@5xl:mt-2">
+              <AnnotationSection title="In Silico" links={inSilicoLinks(annotated)} first />
+              <ReadOnlyRow
+                noEvidence
+                wrap
+                label="REVEL"
+                value={
+                  <PredictorScore
+                    name="revel"
+                    score={annotated.revel}
+                    text={annotated.revel != null ? annotated.revel.toFixed(3) : null}
+                  />
+                }
+              />
+              <ReadOnlyRow
+                noEvidence
+                wrap
+                label="AlphaMissense Score"
+                value={
+                  <PredictorScore
+                    name="alphamissense"
+                    score={annotated.alphamissense_score}
+                    text={annotated.alphamissense_score != null ? annotated.alphamissense_score.toFixed(3) : null}
+                  />
+                }
+              />
+              <ReadOnlyRow
+                  noEvidence
+                  wrap
+                  label="AlphaMissense Class"
+                  value={<AlphaMissenseClass value={annotated.alphamissense_class} />}
+                />
+              <ReadOnlyRow
+                noEvidence
+                wrap
+                label="SpliceAI"
+                value={
+                  <PredictorScore
+                    name="spliceai"
+                    score={annotated.spliceai?.max_score}
+                    text={formatSpliceAI(annotated.spliceai)}
+                  />
+                }
+              />
+              <ReadOnlyRow label="Exon" value={annotated.exon ?? 'N/A'} noEvidence />
+              <ReadOnlyRow label="Intron" value={annotated.intron ?? 'N/A'} noEvidence />
+              <ReadOnlyRow label="VEP Consequence" value={humanize(annotated.vep_consequence) ?? 'N/A'} noEvidence wrap />
+
+              </div>
+            </div>
           )}
         </TabsContent>
       </Tabs>

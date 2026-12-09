@@ -7,6 +7,7 @@
  * "0 extracting" would be noise occupying the header for the state it spends
  * almost all its time in.
  */
+import { TRIGGER_CLASSNAME } from '@/components/EvidencePopover'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -20,7 +21,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { TaskTimeline } from '@/components/TaskTimeline'
 import { RerunTaskDialog } from '@/components/PaperActions'
 import { Hint } from '@/components/Hint'
-import type { ActivePaperResp, TaskStatsResp } from '@/api/generated/types.gen'
+import type { ActivePaperResp, TaskStatsResp, TaskType } from '@/api/generated/types.gen'
 import { POLL_WHILE_ACTIVE_MS } from '@/lib/polling'
 import { paperProgress } from '@/lib/taskTimeline'
 import { taskLabel } from '@/lib/taskLabel'
@@ -39,7 +40,15 @@ const MAX_LISTED = 10
 /** A paper's task list as the full timeline. Mounted only for a row that is
  *  showing it, so a collapsed row costs no request: the tasks are polled per
  *  paper, and a bulk re-queue puts dozens of papers in the list at once. */
-function PaperTimeline({ paperId, stats }: { paperId: number; stats?: TaskStatsResp }) {
+function PaperTimeline({
+  paperId,
+  stats,
+  onRerun,
+}: {
+  paperId: number
+  stats?: TaskStatsResp
+  onRerun?: (type: TaskType) => void
+}) {
   const { data } = useQuery({
     queryKey: ['paper-tasks', paperId],
     queryFn: () =>
@@ -49,7 +58,7 @@ function PaperTimeline({ paperId, stats }: { paperId: number; stats?: TaskStatsR
       }),
     refetchInterval: POLL_WHILE_ACTIVE_MS,
   })
-  return <TaskTimeline tasks={data ?? []} stats={stats} />
+  return <TaskTimeline tasks={data ?? []} stats={stats} onRerun={onRerun} />
 }
 
 /** The collapsed row's second line: the step the paper is on and how far
@@ -115,6 +124,7 @@ function PaperRow({
   onToggle: () => void
 }) {
   const [rerunOpen, setRerunOpen] = useState(false)
+  const [rerunType, setRerunType] = useState<TaskType | undefined>(undefined)
 
   return (
     <div className="shrink-0 space-y-1 py-1.5">
@@ -129,16 +139,26 @@ function PaperRow({
         <Hint label="Re-run agents">
           <button
             type="button"
-            onClick={() => setRerunOpen(true)}
-            className="flex items-center justify-center size-6 shrink-0 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-colors"
+            onClick={() => {
+              setRerunType(undefined)
+              setRerunOpen(true)
+            }}
+            className={`${TRIGGER_CLASSNAME} shrink-0`}
           >
             <RefreshCw className="size-3.5" />
           </button>
         </Hint>
       </div>
       {collapsible && <ProgressSummary paper={paper} open={open} onToggle={onToggle} />}
-      {(!collapsible || open) && <PaperTimeline paperId={paper.id} stats={stats} />}
-      <RerunTaskDialog paper={paper} open={rerunOpen} onOpenChange={setRerunOpen} />
+      {(!collapsible || open) && <PaperTimeline
+          paperId={paper.id}
+          stats={stats}
+          onRerun={(type) => {
+            setRerunType(type)
+            setRerunOpen(true)
+          }}
+        />}
+      <RerunTaskDialog paper={paper} open={rerunOpen} onOpenChange={setRerunOpen} initialTaskType={rerunType} />
     </div>
   )
 }

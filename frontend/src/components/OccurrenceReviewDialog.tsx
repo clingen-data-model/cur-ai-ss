@@ -39,6 +39,8 @@
  * HPO review. The occurrence as a whole highlights nothing: every field's
  * passages at once (the first version) lit up most of a page and pointed
  * at no one value. */
+import { FIELD_ROW_CLASSNAME } from '@/components/EditableField'
+import { SectionLabel } from '@/components/SectionLabel'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -163,7 +165,7 @@ function Field({ label, evidence, children }: { label: string; evidence?: Eviden
   return (
     <div
       data-review-field
-      className="flex items-center justify-between gap-3 py-1.5 border-b last:border-0 data-[review-active=true]:rounded data-[review-active=true]:-mx-2 data-[review-active=true]:px-2 data-[review-active=true]:bg-amber-50 data-[review-active=true]:ring-2 data-[review-active=true]:ring-amber-400 dark:data-[review-active=true]:bg-amber-950/30"
+      className={`flex items-center justify-between gap-3 ${FIELD_ROW_CLASSNAME}`}
     >
       <span className="text-sm text-muted-foreground shrink-0 w-44">{label}</span>
       <div className="flex items-center gap-1 flex-1 justify-end min-w-0">
@@ -643,9 +645,7 @@ export function OccurrenceReviewDialog({
                 <ol ref={listRef} className="max-h-[35%] overflow-y-auto border-b p-2 text-sm">
                   {groups.map((group) => (
                     <li key={group.label}>
-                      <p className="px-2 pt-1.5 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        {group.label}
-                      </p>
+                      <SectionLabel className="px-2 pt-1.5 pb-0.5">{group.label}</SectionLabel>
                       <ol>
                         {group.steps.map((step) => (
                           <li key={step.key}>

@@ -66,17 +66,15 @@ export function malformedIdentifiers(harmonized: HarmonizedLike): Record<string,
 }
 
 /** The warning message for a variant's harmonized identifiers, or null when
- * there's nothing to flag. Mirrors lib/ui/paper/variants.py's two warning
- * strings, but points at the per-variant "Re-harmonize" button on the
- * Harmonized tab (see VariantDetailPanel) instead of the paper-level Rerun
- * Agent dialog. */
+ * there's nothing to flag. Both messages point at the per-variant
+ * Re-harmonize button on the Variant panel's Identity tab. */
 export function harmonizationWarning(harmonized: HarmonizedLike): string | null {
   if (!isPlacedOnGenome(harmonized)) {
     return (
       'Harmonization could not place this variant on the genome: it produced ' +
       'no gnomAD coordinates, HGVS g., rsID or CAID, so its annotations are ' +
       'missing or incomplete. Check the description against the paper, or ' +
-      'use the Re-harmonize button on the Harmonized tab to try again.'
+      'use Re-harmonize on the Identity tab to try again.'
     )
   }
 
@@ -88,7 +86,7 @@ export function harmonizationWarning(harmonized: HarmonizedLike): string | null 
   return (
     `Harmonized notation looks malformed (${fieldList}). It was most likely ` +
     'copied from the paper rather than normalized, so any annotation for ' +
-    'this variant may be wrong. Use the Re-harmonize button on the ' +
-    'Harmonized tab to try again.'
+    'this variant may be wrong. Use Re-harmonize on the Identity tab to ' +
+    'try again.'
   )
 }

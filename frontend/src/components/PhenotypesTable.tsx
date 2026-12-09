@@ -2,6 +2,7 @@
  * the accordion this replaced, so every concept, its HPO match, and the
  * match's id are all visible/scannable at once instead of one at a time
  * behind a click. */
+import { OutLink } from '@/components/OutLink'
 import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
@@ -213,14 +214,9 @@ export function PhenotypesTable({
           return (
             <div className="flex items-center gap-1">
               {id ? (
-                <a
-                  href={`https://hpo.jax.org/app/browse/term/${id}${hpo.name ? `#${hpo.name}` : ''}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-link hover:underline"
-                >
+                <OutLink href={`https://hpo.jax.org/app/browse/term/${id}${hpo.name ? `#${hpo.name}` : ''}`}>
                   <code className="text-xs">{id}</code>
-                </a>
+                </OutLink>
               ) : (
                 <span className="text-muted-foreground">—</span>
               )}

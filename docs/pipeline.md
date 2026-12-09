@@ -40,6 +40,8 @@ A change named by its intron (`IVS2-3C>G`) is the paper's coding notation in an 
 
 Adds annotations (SpliceAI, etc.)
 
+A curator's edit to a harmonized value queues it (since 2026-12-08). The edit deletes the variant's annotation row, which was looked up from the old value, and `update_variant` (`lib/api/entity_edits.py`) queues Variant Annotation for that variant with `skip_successors`, so the whole paper's Extraction Verification does not follow one field edit. Before, the annotations stayed empty until someone pressed Re-annotate. Saving the value a field already has is not an edit: it neither clears nor queues. No snapshot is taken, unlike a curator's own re-run, since the edit is in the edit history and annotation rewrites only the row the edit cleared.
+
 SpliceAI is asked for only when the variant spans at most 100 bp (`SPLICEAI_MAX_SPAN_BP` in `lib/agents/variant_annotation_agent.py`), from VEP's plugin or the SpliceAI Lookup. Until 2026-11-30 every VEP query carried `SpliceAI=2`; for a 20.4 kb deletion (paper 90) the plugin never answered, the session retried the 30 s read timeout five times with backoff, and after four minutes the variant was stored with no consequence or exon although VEP gives both in seconds without the plugin. VEP's session no longer retries a read timeout (it still retries 429 and 5xx), and a query that times out with SpliceAI is asked once more without it.
 
 ### Phenotype Extraction + HPO Linking

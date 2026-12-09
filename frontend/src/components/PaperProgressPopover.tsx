@@ -6,6 +6,7 @@
  * GeneTable, which was its only caller until the papers table needed the same
  * click target on its own status cell.
  */
+import { TRIGGER_CLASSNAME } from '@/components/EvidencePopover'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -16,7 +17,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { TaskTimeline } from '@/components/TaskTimeline'
 import { RerunTaskDialog } from '@/components/PaperActions'
 import { Hint } from '@/components/Hint'
-import type { PaperSummaryResp } from '@/api/generated/types.gen'
+import type { PaperSummaryResp, TaskType } from '@/api/generated/types.gen'
 
 /** The badge's click target: the pipeline's progress bars.
  *
@@ -40,6 +41,9 @@ export function PaperProgressPopover({
 }) {
   const [open, setOpen] = useState(false)
   const [rerunOpen, setRerunOpen] = useState(false)
+  // The step the re-run dialog opens on: the one clicked in the timeline,
+  // or the dialog's own default from the header button.
+  const [rerunType, setRerunType] = useState<TaskType | undefined>(undefined)
   const isRunning = paper.status === 'running'
 
   const tasksQuery = useQuery({
@@ -90,8 +94,11 @@ export function PaperProgressPopover({
               <button
                 type="button"
                 disabled={isRunning}
-                onClick={() => setRerunOpen(true)}
-                className="flex items-center justify-center size-6 shrink-0 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                onClick={() => {
+                  setRerunType(undefined)
+                  setRerunOpen(true)
+                }}
+                className={`${TRIGGER_CLASSNAME} shrink-0`}
               >
                 <RefreshCw className="size-3.5" />
               </button>
@@ -104,12 +111,19 @@ export function PaperProgressPopover({
           ) : tasksQuery.isError ? (
             <p className="text-sm text-destructive">Could not load progress.</p>
           ) : (
-            <TaskTimeline tasks={tasksQuery.data ?? []} stats={statsQuery.data} />
+            <TaskTimeline
+              tasks={tasksQuery.data ?? []}
+              stats={statsQuery.data}
+              onRerun={(type) => {
+                setRerunType(type)
+                setRerunOpen(true)
+              }}
+            />
           )}
         </PopoverContent>
       </Popover>
 
-      <RerunTaskDialog paper={paper} open={rerunOpen} onOpenChange={setRerunOpen} />
+      <RerunTaskDialog paper={paper} open={rerunOpen} onOpenChange={setRerunOpen} initialTaskType={rerunType} />
     </>
   )
 }

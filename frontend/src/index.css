@@ -72,12 +72,18 @@
   --popover-foreground: rgb(22, 55, 96); /* ClinGen: text inside popovers/tooltips (match --foreground) */
   --primary: rgb(30, 81, 131); /* ClinGen: fill for buttons/interactive accents (gradient middle) */
   --primary-foreground: rgb(255, 255, 255); /* white text on primary bg */
-  --link: rgb(35, 82, 124); /* ClinGen link color */
-  --secondary: rgb(15, 173, 176); /* ClinGen: secondary buttons/elements (gradient teal) */
+  --link: rgb(22, 104, 148); /* ClinGen's link and button blue (#166894 on clinicalgenome.org); 6.1:1 on white */
+  /* ClinGen's teal, darkened: white text on the gradient's own teal
+     (rgb(15, 173, 176)) is 2.75:1, and a fill that carries text needs 4.5:1.
+     This is 4.9:1. The header gradient keeps the brand teal (.gradient-header). */
+  --secondary: rgb(11, 125, 128);
   --secondary-foreground: rgb(255, 255, 255); /* white text on secondary bg */
   --muted: rgb(240, 245, 250); /* light gray background */
-  --muted-foreground: rgb(120, 130, 140); /* medium gray text */
-  --accent: rgb(15, 173, 176); /* ClinGen: accent highlights (gradient teal) */
+  /* Labels and captions. 5.2:1 on white and 4.7:1 on --muted, the panel tint;
+     the lighter rgb(120, 130, 140) it replaced was 3.9:1 and 3.6:1, under the
+     4.5:1 floor for small text. */
+  --muted-foreground: rgb(98, 110, 124);
+  --accent: rgb(11, 125, 128); /* accent highlights: the same darkened teal as --secondary, for the same reason */
   --accent-foreground: rgb(255, 255, 255); /* white text on accent bg */
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);

@@ -1,11 +1,13 @@
 /* Small "at a glance" annotation snippet for the Occurrences table's
  * Variant column hover card -- ClinVar/gnomAD/gnomAD-style id, in the spirit
  * of the pptx curation export's variant summary (lib/misc/curation/summary.py). */
+import { OutLink } from '@/components/OutLink'
 import type { VariantResp } from '@/api/generated/types.gen'
 import { gnomadUrl, clinGenUrl, clinVarRecordUrl, isCaid } from '@/lib/variantLinks'
 import { formatGnomadPopulation } from '@/lib/gnomadPopulations'
 import { formatSpliceAI } from '@/lib/spliceai'
 import { formatAf } from '@/lib/alleleFrequency'
+import { ClinVarSignificance, PredictorScore, ReviewStars } from '@/components/VariantAnnotationMarks'
 
 export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
   const harmonized = variant.harmonized_variant.value
@@ -16,9 +18,12 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
   const popmaxAf = formatAf(annotated?.gnomad_popmax_af)
   const topLevelAf = formatAf(annotated?.gnomad_top_level_af)
   const spliceAi = formatSpliceAI(annotated?.spliceai)
-  const clinVarSummary =
-    annotated?.pathogenicity &&
-    `${annotated.pathogenicity}${annotated.stars != null ? ` (${'⭐'.repeat(annotated.stars) || '0⭐'})` : ''}`
+  const clinVarSummary = annotated?.pathogenicity && (
+    <span className="inline-flex items-center justify-end gap-1.5">
+      <ClinVarSignificance significance={annotated.pathogenicity} />
+      {annotated.stars != null && <ReviewStars stars={annotated.stars} />}
+    </span>
+  )
 
   return (
     <div className="space-y-1.5">
@@ -27,24 +32,14 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
       {(gnomadCoords || caid) && (
         <div className="flex items-center justify-between gap-2">
           {gnomadCoords && (
-            <a
-              href={gnomadUrl(gnomadCoords)}
-              target="_blank"
-              rel="noreferrer"
-              className="truncate font-mono text-xs text-primary hover:underline"
-            >
+            <OutLink href={gnomadUrl(gnomadCoords)} className="truncate font-mono text-xs">
               {gnomadCoords}
-            </a>
+            </OutLink>
           )}
           {caid && (
-            <a
-              href={clinGenUrl(caid)}
-              target="_blank"
-              rel="noreferrer"
-              className="shrink-0 font-mono text-xs text-primary hover:underline"
-            >
+            <OutLink href={clinGenUrl(caid)} className="shrink-0 font-mono text-xs">
               {caid}
-            </a>
+            </OutLink>
           )}
         </div>
       )}
@@ -53,14 +48,7 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
         <dt className="text-muted-foreground">ClinVar</dt>
         <dd className="text-right truncate">
           {annotated?.pathogenicity && annotated.clinvar_variation_id ? (
-            <a
-              href={clinVarRecordUrl(annotated.clinvar_variation_id)}
-              target="_blank"
-              rel="noreferrer"
-              className="text-primary hover:underline"
-            >
-              {clinVarSummary}
-            </a>
+            <OutLink href={clinVarRecordUrl(annotated.clinvar_variation_id)}>{clinVarSummary}</OutLink>
           ) : annotated?.pathogenicity
             ? clinVarSummary
             : caid
@@ -82,14 +70,18 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
         {annotated?.revel != null && (
           <>
             <dt className="text-muted-foreground">REVEL</dt>
-            <dd className="text-right">{annotated.revel.toFixed(3)}</dd>
+            <dd className="text-right">
+              <PredictorScore name="revel" score={annotated.revel} text={annotated.revel.toFixed(3)} compact />
+            </dd>
           </>
         )}
 
         {spliceAi && (
           <>
             <dt className="text-muted-foreground">SpliceAI</dt>
-            <dd className="text-right truncate">{spliceAi}</dd>
+            <dd className="text-right">
+              <PredictorScore name="spliceai" score={annotated?.spliceai?.max_score} text={spliceAi} compact />
+            </dd>
           </>
         )}
       </dl>

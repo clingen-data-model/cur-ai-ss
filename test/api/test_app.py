@@ -1322,13 +1322,25 @@ def test_update_variant_harmonized_field_records_edit_history(
     hv_id = seeded_variant.harmonized_variant.id
     response = client.patch(
         f'/papers/{seeded_paper.id}/variants/{seeded_variant.id}',
-        json={'harmonized_variant': {'caid': 'CA999999'}},
+        json={
+            'harmonized_variant': {
+                'caid': 'CA999999',
+                'human_edit_note': 'Registry lookup by hand',
+            }
+        },
     )
     assert response.status_code == 200
     block = response.json()['harmonized_variant']
     assert 'manually_entered' not in block
     assert block['edited_by_name'] == 'Test User'
     assert block['edited_at'] is not None
+    # The block says the variant was edited; field_edits says which field,
+    # so the panel marks the CAID row alone and not all six.
+    field_edits = block['value']['field_edits']
+    assert list(field_edits) == ['caid']
+    assert field_edits['caid']['edited_by_name'] == 'Test User'
+    assert field_edits['caid']['edited_at'] is not None
+    assert field_edits['caid']['human_edit_note'] == 'Registry lookup by hand'
 
     edit_rows = (
         db_session.query(EditDB)
@@ -1337,6 +1349,43 @@ def test_update_variant_harmonized_field_records_edit_history(
     )
     assert len(edit_rows) == 1
     assert edit_rows[0].old_value is None  # seeded_variant's harmonized caid was unset
+    assert edit_rows[0].note == 'Registry lookup by hand'
+
+
+def test_update_variant_harmonized_edit_queues_annotation(
+    client, db_session, seeded_paper, seeded_variant
+):
+    """A changed harmonized value clears the annotations looked up from the
+    old one and queues the lookup again, for that variant alone; saving the
+    value a field already has does neither."""
+
+    def annotation_tasks():
+        return (
+            db_session.query(TaskDB)
+            .filter(
+                TaskDB.paper_id == seeded_paper.id,
+                TaskDB.type == TaskType.VARIANT_ANNOTATION,
+            )
+            .all()
+        )
+
+    url = f'/papers/{seeded_paper.id}/variants/{seeded_variant.id}'
+    assert (
+        client.patch(
+            url, json={'harmonized_variant': {'rsid': 'rs80357906'}}
+        ).status_code
+        == 200
+    )  # already this value
+    assert annotation_tasks() == []
+
+    assert (
+        client.patch(url, json={'harmonized_variant': {'caid': 'CA999999'}}).status_code
+        == 200
+    )
+    [task] = annotation_tasks()
+    assert task.variant_id == seeded_variant.id
+    assert task.status == TaskStatus.PENDING
+    assert task.skip_successors is True
 
 
 def test_update_variant_harmonized_unchanged_value_records_no_edit(
