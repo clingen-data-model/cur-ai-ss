@@ -21,8 +21,11 @@ So:
    field with an inferred flag, not in the basis text of an empty field.
 2. **Propose, then verify in code.** The agent may hypothesise (a typo, a
    position one base off); a deterministic check decides.
-3. **Variant identity is the exception.** A coordinate is written only when
-   code has verified it; a wrong one pulls in another variant's data.
+3. **The harmonized variant is the exception.** This applies to
+   harmonization's output only: the normalized coordinate, CAID and rsID
+   are written only when code has verified them, because annotation is
+   keyed on them and a wrong one pulls in another variant's data. The
+   extracted variant fields follow rule 1 like any other value.
 4. **The tool follows the curators' conventions.** Where the tool and the
    curators record the same fact differently, the convention is confirmed
    with the curators and then implemented in the tool (§8). A curator
@@ -104,6 +107,12 @@ Check that this value reads as "not de novo" everywhere downstream.
 - Never fill a value the paper does not tie to this row (ages "3, 9 and 13"
   for three unnamed children; a family-wide onset range).
 - Inheritance mechanism is not included (see Decided against).
+- Extracted variant fields are included: a c. change read from a bare
+  "235G>A", a second printed spelling of an identifier, a build named in
+  the methods all go in the field, flagged. Only harmonization's output
+  waits for a code check (§2). Because harmonization resolves an extracted
+  identifier or coordinate directly, it must be told which of its inputs
+  are inferred; passing it the evidence blocks (§2, step 1) does that.
 
 **Reconciliation pass.** Extraction Verification runs last and already
 reads every value with its basis. Extend it as the safety net:
