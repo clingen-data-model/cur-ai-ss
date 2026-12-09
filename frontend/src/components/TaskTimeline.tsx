@@ -6,17 +6,20 @@
  * running or has failed starts open, so what a curator needs to see is shown
  * and the finished or waiting stages stay one line each. Inside, a step goes
  * pending -> shimmering-with-a-counter while running -> checked off once
- * complete, the moment its own work lands. The grouping and completion rules
+ * complete, the moment its own work lands. Where the caller offers a re-run,
+ * a step that is not running is a button that opens the re-run dialog on that
+ * step. The grouping and completion rules
  * live in lib/taskTimeline; this file only renders them.
  */
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Check, ChevronRight, X, Zap } from 'lucide-react'
+import { Check, ChevronRight, RefreshCw, X, Zap } from 'lucide-react'
 import { useNow } from '@/hooks/useNow'
 import { formatElapsedLive, taskTypeProgress } from '@/lib/taskTimeline'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import type { TaskResp, TaskStatsResp } from '@/api/generated/types.gen'
+import type { TaskResp, TaskStatsResp, TaskType } from '@/api/generated/types.gen'
+import { RERUNNABLE_TASK_TYPES } from '@/components/PaperActions'
 import { stageProgress } from '@/lib/taskTimeline'
 import type { StageProgress, TaskRowProgress, TaskRowStatus } from '@/lib/taskTimeline'
 import { QUICK_RUN_LABEL } from '@/components/QuickRunCheckbox'
@@ -64,14 +67,18 @@ function StatusMarker({
   return <span className="size-1.5 rounded-full bg-muted-foreground/30" />
 }
 
-function TaskRow({ row }: { row: TaskRowProgress }) {
+function TaskRow({ row, onRerun }: { row: TaskRowProgress; onRerun?: (type: TaskType) => void }) {
   const accent = TRACK_ACCENT[row.trackId] ?? 'var(--color-primary)'
+  // A step is the way to its own re-run: a click opens the re-run dialog on
+  // it. Not while it is running (there is nothing to re-run yet), and not
+  // where the caller offers no re-run at all.
+  const rerun =
+    onRerun && row.status !== 'running' && RERUNNABLE_TASK_TYPES.includes(row.type)
+      ? () => onRerun(row.type)
+      : undefined
 
-  return (
-    <div
-      className="flex items-center gap-2.5 py-1 text-sm"
-      style={{ '--shimmer-text-tint': accent } as CSSProperties}
-    >
+  const content = (
+    <>
       <span className="flex size-4 shrink-0 items-center justify-center">
         <StatusMarker row={row} accent={accent} />
       </span>
@@ -101,12 +108,39 @@ function TaskRow({ row }: { row: TaskRowProgress }) {
         </Tooltip>
       )}
 
-      {row.elapsedSeconds !== null && (
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-          {formatElapsedLive(row.elapsedSeconds)}
-        </span>
-      )}
-    </div>
+      <span className="ml-auto flex shrink-0 items-center gap-2">
+        {rerun && (
+          // The icon alone: the popover is narrow, and a word here cut the
+          // step's own name short. The button's label says "Re-run <step>".
+          <RefreshCw className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover/step:opacity-100 group-focus-visible/step:opacity-100" />
+        )}
+        {row.elapsedSeconds !== null && (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {formatElapsedLive(row.elapsedSeconds)}
+          </span>
+        )}
+      </span>
+    </>
+  )
+
+  const style = { '--shimmer-text-tint': accent } as CSSProperties
+  if (!rerun) {
+    return (
+      <div className="flex items-center gap-2.5 py-1 text-sm" style={style}>
+        {content}
+      </div>
+    )
+  }
+  return (
+    <button
+      type="button"
+      onClick={rerun}
+      aria-label={`Re-run ${taskLabel(row.type)}`}
+      className="group/step -mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center gap-2.5 rounded px-1.5 py-1 text-left text-sm hover:bg-muted/50"
+      style={style}
+    >
+      {content}
+    </button>
   )
 }
 
@@ -121,10 +155,12 @@ function StageRow({
   stage,
   open,
   onToggle,
+  onRerun,
 }: {
   stage: StageProgress
   open: boolean
   onToggle: () => void
+  onRerun?: (type: TaskType) => void
 }) {
   const accent = TRACK_ACCENT[stage.id] ?? 'var(--color-primary)'
   // Collapsed and under way: name the step it is on, so the one line still
@@ -166,7 +202,7 @@ function StageRow({
       {open && (
         <div className="ml-2 border-l pl-3.5">
           {stage.rows.map((row) => (
-            <TaskRow key={row.type} row={row} />
+            <TaskRow key={row.type} row={row} onRerun={onRerun} />
           ))}
         </div>
       )}
@@ -178,10 +214,14 @@ export function TaskTimeline({
   tasks,
   stats,
   className,
+  onRerun,
 }: {
   tasks: TaskResp[]
   stats?: TaskStatsResp
   className?: string
+  /** Given, a step that can be re-run is a button that asks for it: the
+   * caller opens its re-run dialog on that step. */
+  onRerun?: (type: TaskType) => void
 }) {
   const anyRunning = tasks.some((t) => t.status === 'Running')
   const now = useNow(anyRunning)
@@ -203,10 +243,11 @@ export function TaskTimeline({
                 stage={stage}
                 open={open}
                 onToggle={() => setToggled((prev) => ({ ...prev, [stage.id]: !open }))}
+                onRerun={onRerun}
               />
             )
           })
-        : rows.map((row) => <TaskRow key={row.type} row={row} />)}
+        : rows.map((row) => <TaskRow key={row.type} row={row} onRerun={onRerun} />)}
     </div>
   )
 }
