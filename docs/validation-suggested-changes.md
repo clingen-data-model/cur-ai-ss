@@ -80,8 +80,9 @@ small the change is.
 
 Sections 1, 2, 5 and 11 are instances of one change in approach: let the
 agent propose, verify in code, and give the curator a suggestion to accept
-or reject. Section 12 plans it in three pieces (suggestions, a
-reconciliation pass, propose-and-verify in harmonization). Where it lands,
+or reject. Section 12 plans it in four pieces (suggestions, a
+reconciliation pass, propose-and-verify in harmonization, and handing
+harmonization the evidence behind its input). Where it lands,
 it replaces the per-field prompt rules of section 2 and absorbs sections 5
 and 11.
 
@@ -478,7 +479,7 @@ one base from an exon boundary. Sections 1, 2, 5 and 11 are instances.
 checks the proposal and in how it reaches the curator, not in what the agent
 may consider.
 
-Three pieces, built in this order. Each is useful alone.
+Four pieces. A to C are each useful alone; D pairs with C.
 
 ### Prerequisite: a standing evaluation
 
@@ -597,6 +598,49 @@ coordinates; no variant that harmonizes today changes; and a search of the
 stored harmonization notes across all papers shows what else would be
 touched.
 
+### D. Hand a step the evidence behind its input
+
+**What.** Some steps are handed bare values with nothing of how they were
+found, so they cannot use judgement about context or typos.
+
+**Where this is true (read from `lib/tasks/handlers.py`).**
+- *Harmonization* is the clear case. It gets the variant's plain fields as
+  JSON and no paper: not the basis, not the citations, not the passage. The
+  extraction note that would have resolved BUB1B ("figures and the
+  supplement print it as ss804270619") was one column away and never sent.
+- *Annotation* is lookups only and needs nothing more.
+- Every other agent step is given the paper's text. For those the limit is
+  the rule, not the view: segregation has the paper but counts from the
+  genotype fields by design, so the aggregate statements of section 8 are a
+  rule decision and not a visibility gap.
+
+**Steps.**
+1. Harmonization input carries the evidence blocks of the variant it is
+   resolving: for each field its basis and its citations with the text of
+   the cited blocks (`paper_block_texts`), the same shape Extraction
+   Verification already receives. A few hundred tokens per variant, not the
+   paper.
+2. A `read_block(anchor)` tool for harmonization, so it can look at the
+   table row, caption or neighbouring block a citation points into without
+   being handed the whole paper.
+3. Prompt: the evidence is context for choosing and checking candidates
+   (C); it is never itself a source of coordinates or identifiers the paper
+   does not print.
+4. Audit the other steps for the weaker form of the same gap: a step that
+   has the paper but not the upstream step's basis for the row it is working
+   on (the occurrence step and extraction's notes on a variant; the
+   phenotype step and the figure descriptions). Not done yet; this list is
+   from reading the handlers' inputs, not from tracing each prompt.
+
+**Effect on section 5.** With step 1, harmonization would see the second
+spelling of the BUB1B identifier without the new `other_identifiers` field
+and its migration. Try D first; keep the structured field as the fallback
+if a note in free text proves too easy to overlook. Either way it needs C's
+lookup budget and verification to act on it.
+
+**Cost.** Tokens, and somewhat less predictable runs. D1 is small; do it
+with C, since each is of little use without the other.
+
 ### Order and size
 
 | Step | Depends on | Size |
@@ -606,6 +650,7 @@ touched.
 | B1. Empty field, basis names a value | A | Small |
 | B2. Deterministic checks | A for suggestions; flags alone work today | Small |
 | C. Propose and verify | A for step 4 only | Medium |
+| D. Evidence handed to harmonization | nothing; pairs with C | Small |
 | B3. Cross-step gaps | A, and re-run plumbing | Larger, do last |
 
 ### Risks
