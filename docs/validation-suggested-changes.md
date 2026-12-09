@@ -33,7 +33,6 @@ So:
 
 | # | Change | Status | Size |
 |---|---|---|---|
-| 0 | Evaluation in the repo, corrected answer key (§9) | Proposed | Medium |
 | 1 | SpliceAI for indels (§3) | Proposed | Small |
 | 2 | Fill the value, flagged; includes de novo (§1) | De novo agreed, rest proposed | Small, per field |
 | 3 | Harmonization: evidence in, verified candidates out (§2) | Agreed | Medium |
@@ -45,8 +44,9 @@ So:
 | 9 | Pedigree-symbol phenotypes, small one-offs (§7) | Low priority | Small |
 | 10 | Align with curator conventions: PCR, SpliceAI window (§8) | Agreed in principle; confirm each with curators | Small to medium |
 
-Do 0 first: without it nothing below can be measured. Items 2, 5 and the
-de novo rule edit one prompt (occurrences) and should ship and be tested
+A standing evaluation (§9) is deferred, so each change is checked by
+re-running the papers its rows came from and reading the result. Items 2, 5
+and the de novo rule edit one prompt (occurrences) and should ship and be tested
 together; re-running occurrences drops curator sign-off on those papers.
 
 **Open decisions**
@@ -307,14 +307,19 @@ the first should be copied.
   carrier parent, "no" with no relative tested and no family evidence.
 
 **How.** One short conventions list, agreed with the curators and kept in
-the repo, that the prompts are written against. It is also the basis for
-the corrected answer key (§9).
+the repo, that the prompts are written against. It would also be the basis for
+a corrected answer key, if the evaluation of §9 is picked up.
 
-## 9. The evaluation (do first)
+## 9. A standing evaluation (Deferred)
 
-- The scorer, exports and build scripts are in a temporary folder. Put the
-  scorer and a corrected answer key in the repo and run them on a fixed set
-  of papers before and after each change.
+Skipped for now (decided 8 December). Recorded for when it is picked up:
+
+- The idea: the scorer and a corrected answer key in the repo, run on a
+  fixed set of papers before and after each change.
+- The scorer, exports and build scripts that produced the reports are in a
+  temporary folder and may not survive; the reports themselves do.
+- Until then, a change is checked on the specific papers named in its
+  section, and the general fill rule of §1 goes one field at a time.
 - The sheet has about as many errors as the tool: single-proband fields, 56
   curator-side to 42 tool-side. Most "tool only" HPO terms are findings the
   paper reports and the sheet did not code (291 and 125), so headline
