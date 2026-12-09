@@ -184,3 +184,8 @@ cython_debug/
 # Saved terraform plans (terraform plan -out=...)
 tfplan
 *.tfplan
+
+# Impeccable, the design skill: a per-developer install. DESIGN.md and
+# .impeccable/design.json, which it writes, are tracked.
+.claude/skills/impeccable/
+.claude/agents/impeccable-*.md
