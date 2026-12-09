@@ -35,9 +35,11 @@ small the change is.
 2. **De novo (section 1, agreed).** Record "inherited" when a relative
    shares the variant or the individual is homozygous. 11 of 14 rows, plus
    three CLCN5 rows in the sensitivity set.
-3. **Intronic position one base off an exon boundary (section 11, agreed).**
-   Deterministic correction to the nearby boundary. One variant so far;
-   count the others on dev-caa first.
+3. **A rejected variant description with a valid one nearby (section 11,
+   agreed).** Generalized: when VariantValidator rejects the paper's
+   description, look for the nearby position that fits what the paper says,
+   checked in code. The exon-boundary case is the first instance, not the
+   whole rule. One variant so far; count the rejections on dev-caa first.
 
 **Check, then do**
 
@@ -74,7 +76,8 @@ small the change is.
   do, or keep it folded into sequencing (section 9).
 - Aggregate segregation statements: accept a stated count with a flag, or
   keep requiring named individuals (section 8).
-- Exon-boundary correction: one base only, or two (section 11).
+- Nearby-position correction: how wide a window for each kind of
+  rejection (section 11).
 
 **Design direction (section 12)**
 
@@ -418,7 +421,12 @@ curators systematically put in column 1 versus column 2.
 - **Scorer blind spots:** age units were never compared (the weeks errors in
   section 4 went unscored), and one assay named two ways counts as a miss.
 
-## 11. Harmonization: an intronic position just off an exon boundary (Agreed)
+## 11. Harmonization: a rejected description with a valid one nearby (Agreed)
+
+**Generalized (see "The general rule" below).** This section began as one
+case, an intronic position one base off an exon boundary. The rule should
+not be that narrow: the boundary is one kind of evidence for one kind of
+rejection.
 
 **Case.** MASP1 c.891+1G>T (sensitivity set, two probands, four mismatch
 rows). It is one variant, not two as first noted. Checked 8 December 2026:
@@ -461,6 +469,41 @@ must agree. More than one survivor, or none: behave as now.
 reference is nearly always G, so the base alone is weak evidence; the
 existing prompt notes one stated base fits a wrong boundary one time in
 four. Exactly one boundary within one base is the main safeguard.
+
+### The general rule
+
+**When.** VariantValidator rejects the paper's description on the chosen
+transcript, for any of its reasons, and the existing fallbacks (another
+transcript, ClinVar, dbSNP) return nothing.
+
+**Then.** Search a small window around the stated position for a
+description the transcript accepts, and keep it only if code can confirm it
+against what the paper states. What counts as confirmation depends on what
+the paper gives:
+
+| Rejection | What can confirm a nearby position | Strength |
+|---|---|---|
+| Intronic offset not at an exon boundary (this case) | Exactly one boundary within the window; the intron, exon or splice-site type the paper names | Medium |
+| Reference base does not match, protein change stated | The predicted protein change is the paper's | Strong. Already done for exonic changes by the numbering window (State 0); extend the same idea to other rejections |
+| Reference base does not match, a deletion or duplication naming its bases | The stated bases occur at exactly one place in the window | Medium to strong, by length |
+| Reference base does not match, single base, no protein change | Nothing beyond one base, which fits by chance one time in four | Weak: a suggestion only, never written |
+| Position past the end of the transcript, or in the wrong region (UTR for a coding change) | Usually another transcript or numbering scheme, not a nearby base | Leave to the transcript search |
+
+**Shape.** One deterministic tool, `nearby_valid_descriptions(transcript,
+description, window)`, returning every description in the window the
+transcript accepts, each with its predicted protein, its exon or intron and
+its distance from the stated position. The agent compares those with the
+paper; acceptance follows section 12C: every applicable check passes, at
+least two applied, exactly one candidate survives. Otherwise it is a
+suggestion (12A) or nothing.
+
+**Window.** Start at one base for intronic offsets. For a stated protein
+change or a multi-base deletion the confirmation is strong enough to allow
+a wider window (the numbering window is already three positions).
+
+**Not a licence to shift.** A correction is stated in the basis with the
+warning that prompted it, flagged inferred, and never applied to a
+description VariantValidator accepts as written.
 
 **Before building.** Search the stored harmonization notes across all papers
 on dev-caa for exon-boundary rejections, to see how many other variants this
