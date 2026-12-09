@@ -52,8 +52,9 @@ small the change is.
 
 **Larger, pilot first**
 
-6. **Extract with a flag (section 2).** Start with onset age only, measure,
-   then widen. Confirm first that curators can clearly see an inferred flag.
+6. **Fill the value, flagged (section 2).** One shared rule: a value the
+   agent can name goes in the field, not in the basis. Measure on onset age
+   first, then widen. Confirm first that curators can see an inferred flag.
 7. **Weeks and gestational ages (section 4).** The gestational-age prompt
    rule is cheap and can go first; the Weeks unit needs a migration.
 
@@ -83,12 +84,10 @@ small the change is.
 
 Sections 1, 2, 5 and 11 are instances of one change in approach: let the
 agent propose, verify in code, and put the value in the field, flagged,
-where a curator will review it. Section 12 plans it in four pieces (fill
-the value instead of parking it in the basis, a
+where a curator will review it. Section 2 is the first part of it; section
+12 plans the rest (a
 reconciliation pass, propose-and-verify in harmonization, and handing
-harmonization the evidence behind its input). Where it lands,
-it replaces the per-field prompt rules of section 2 and absorbs sections 5
-and 11.
+harmonization the evidence behind its input) and absorbs sections 5 and 11.
 
 **For the curators (section 10)**
 
@@ -138,7 +137,7 @@ family shows, flagged as inferred:
 novo" everywhere it is read downstream. Several verdicts in the first group
 rest on the tool's own pedigree reading, not checked against the images.
 
-## 2. Extract with a flag when the tool can see the value (Proposed)
+## 2. Fill the value, flagged; do not park it in the basis (Proposed)
 
 **Problem.** Across fields, the tool leaves a value empty when the paper does
 not state it in so many words, even though its own basis names the value. A
@@ -165,32 +164,71 @@ tool's stored basis.
 Country of origin is mostly correct refusal (an author affiliation is not a
 patient's origin) and is not part of this.
 
-**Change.** Not a general "be less cautious". One narrow rule per field,
-each raising an inferred flag:
+**Principle.** Every value the tool extracts is already a suggestion:
+nothing is final until a curator confirms it. So the fix is not a new kind
+of suggestion. It is to stop leaving a value in the basis text of an empty
+field, where it is neither suggested nor reviewable.
+
+**Rule.** When an agent's basis would name a specific value for this row,
+that value goes in the field, with an inferred flag saying what it rests on.
+The basis explains a value; it is not a place to leave one.
+
+**Change.**
+1. One shared rule in the extraction spec every agent reads
+   (`CORE_EXTRACTION_SPEC`), not one rule per field: if you can name the
+   value, fill it and flag it as inferred; leave a field empty only when
+   you cannot name a value for this row.
+2. Remove or soften the prompt lines that forbid a stated inference
+   outright. List them first; each was written for a reason, and
+   docs/pipeline.md records some.
+3. When there are two candidates, the better one goes in the field and the
+   flag names the other.
+4. Make an inferred value look different from a stated one wherever
+   curators read it (the tables and both review dialogs), and make clearing
+   a single field as quick as accepting it. Today reject in the occurrence
+   review deletes the whole occurrence.
+
+**What the rule means per field** (examples under the shared rule, not
+separate rules):
 - Onset age: with no stated onset, the age of the earliest reported feature
   of the condition.
 - Age at death: an age plus a stated interval to death.
 - Sex: sex-specific clinical facts (pregnancy, menorrhagia).
-- Variant origin: item 1, plus one parent tested negative and the other
+- Variant origin: section 1, plus one parent tested negative and the other
   affected.
-- Inheritance mechanism: **not included.** Reading the mode from the
-  genotype when the paper calls the variant uncertain is the inference
-  decided against for TUBB1 F24 (see "Decided against").
 - Variant c. change: a bare coding change ("235G>A", "1833delT") written as
   c. Harmonization often recovers these already, so lower value.
 - Genome build: the build the paper's methods name, when the paper prints
   coordinates and names only one build.
 
-**Never fill** a value when the paper does not say which person it belongs
-to (ages "3, 9 and 13" for three children, a family-wide onset range).
+**Limits.**
+- **Never fill** a value the paper does not tie to this row (ages "3, 9 and
+  13" for three unnamed children, a family-wide onset range).
+- **Inheritance mechanism is not included.** Reading the mode from the
+  genotype when the paper calls the variant uncertain is the inference
+  decided against for TUBB1 F24 (see "Decided against").
+- **Variant identity is the exception to "fill it".** A coordinate is
+  written only when code has verified it (section 12C). An unverified
+  candidate is named in the flag, because a wrong coordinate pulls in
+  another variant's frequency, ClinVar record and scores.
 
-**Check first.** That an inferred flag is clearly visible to curators in the
-table and both review dialogs; the approach depends on them noticing it.
+**Keep in view.**
+- Inferred values feed the computed steps (segregation counts, LOD, points)
+  before anyone reviews them. A curator reading a score should be able to
+  see that it rests on an inferred input.
+- Confirmation is only recorded for occurrences and HPO terms. Ages, sex
+  and the other individual fields have no sign-off stamp, so "everything
+  must be confirmed" is practice, not enforced, there.
 
-**Pilot.** Onset age only, on a few papers; read every newly filled value
-before widening. The curators' inferences are not always right either: for
-COL5A1 the sheet enters age 1 as a diagnosis age where the paper describes
-onset.
+**Check first.** Whether the tables and review dialogs can already mark a
+field as inferred, and which prompt lines forbid inference today.
+
+**Rollout.** The rule is general, but measure it one field at a time: onset
+age first, on a few papers, reading every newly filled value before
+widening. The curators' inferences are not always right either: for COL5A1
+the sheet enters age 1 as a diagnosis age where the paper describes onset.
+The reconciliation pass (section 12B) is the safety net and the measure:
+it counts what the extraction steps still leave in the basis.
 
 ## 3. SpliceAI: send indels to the Lookup (Proposed)
 
@@ -523,7 +561,8 @@ one base from an exon boundary. Sections 1, 2, 5 and 11 are instances.
 checks the proposal and in how it reaches the curator, not in what the agent
 may consider.
 
-Four pieces. A to C are each useful alone; D pairs with C.
+Three pieces beside section 2 (listed as A for completeness). B and C are
+each useful alone; D pairs with C.
 
 ### Prerequisite: a standing evaluation
 
@@ -531,70 +570,28 @@ Without a way to measure, tight rules were the only protection against
 regressions. Before A to C: the scorer and a corrected answer key in the
 repo, run on a fixed set of papers before and after a change (section 10).
 
-### A. Fill the value; do not park it in the basis
+### A. Fill the value, flagged: this is section 2
 
-**Revised 8 December.** The first draft of this piece added a separate
-"suggestion" state with its own accept and reject. That is redundant: every
-value the tool extracts is already a suggestion. Nothing is final until a
-curator confirms it. The problem is narrower. The tool finds a value and
-writes it into the basis text of an empty field, where it is neither
-suggested nor reviewable.
-
-**Rule.** When an agent's basis would name a specific value for this row,
-that value goes in the field, with an inferred flag saying what it rests on.
-The basis explains a value; it is not a place to leave one.
-
-**Steps.**
-1. One shared rule in the extraction spec every agent reads
-   (`CORE_EXTRACTION_SPEC`), not one rule per field: if you can name the
-   value, fill it and flag it as inferred; leave a field empty only when
-   you cannot name a value for this row. The per-field notes of section 2
-   become examples under it, not separate rules.
-2. Remove or soften the prompt lines that forbid a stated inference
-   outright (sex from sex-specific clinical facts; variant origin "Unknown
-   when parents were not tested"; onset only when the word is used). List
-   them first; each was written for a reason, and docs/pipeline.md records
-   some.
-3. Keep the one hard limit: no value the paper does not tie to this row
-   (ages "3, 9 and 13" for three unnamed children, a family-wide range).
-4. When there are two candidates, the better one goes in the field and the
-   flag names the other.
-5. Make an inferred value look different from a stated one wherever
-   curators read it (the tables and both review dialogs), and make clearing
-   a single field as quick as accepting it. Today reject in the occurrence
-   review deletes the whole occurrence.
-
-**What this leaves out, and why.**
-- No new flag columns, endpoints or accept flow.
-- Variant identity is the exception to "fill it": a coordinate is written
-  only when code has verified it (C). An unverified candidate is named in
-  the flag, because a wrong coordinate pulls in another variant's
-  frequency, ClinVar record and scores.
-
-**Two things to keep in view.**
-- Inferred values feed the computed steps (segregation counts, LOD,
-  points) before anyone reviews them. They are flagged and provisional like
-  everything else, but a curator reading a score should be able to see that
-  it rests on an inferred input.
-- Confirmation is only recorded for occurrences and HPO terms. Ages, sex
-  and the other individual fields have no sign-off stamp, so "everything
-  must be confirmed" is true as practice but not enforced there. More
-  inferred values in those fields raises the question of whether the
-  individual needs a stamp too.
+Not a separate piece. An earlier draft added a "suggestion" state with its
+own accept and reject; that was dropped, because every extracted value is
+already a suggestion until a curator confirms it. What remains is the rule
+of section 2, which came out of the age analysis: a value the agent can
+name goes in the field with an inferred flag, not in the basis of an empty
+field. Section 2 holds the rule, its limits and its rollout.
 
 ### B. Reconciliation: one pass over the finished extraction
 
 **What.** Extraction Verification runs last, reads the extracted values
 with their basis and the cited blocks, and raises `inconsistent` flags
 (`lib/tasks/extraction_verification.py`). Extend it to find gaps as well as
-contradictions. It is the safety net for A: what the extraction steps still
+contradictions. It is the safety net for section 2: what the extraction steps still
 leave in the basis, this pass moves into the field, flagged.
 
 **Three sub-passes, cheapest first.**
 1. *Empty field, basis names a value.* Input the step already builds: each
    empty field with its basis. No paper needed. Output: the value written
    to the field with an inferred flag and the passage. Its count per paper
-   is also the measure of how well rule A is being followed.
+   is also the measure of how well the rule of section 2 is being followed.
 2. *Deterministic checks.* Code, not a model: a homozygous variant with
    origin Unknown or De novo; onset after diagnosis; death before report; an
    age unit implausible for the person described; a segregation count above
@@ -608,8 +605,8 @@ leave in the basis, this pass moves into the field, flagged.
    as its note.
 
 **Guards.**
-- The hard limit of A applies: no value the paper does not tie to one
-  person.
+- The hard limit of section 2 applies: no value the paper does not tie to
+  one person.
 - A cap per paper and per field, so a noisy paper cannot bury the review in
   flags.
 - It never overwrites a value a step filled or a curator edited.
@@ -704,7 +701,7 @@ with C, since each is of little use without the other.
 | Step | Depends on | Size |
 |---|---|---|
 | Evaluation in the repo, corrected key | nothing | Medium, mostly existing scripts |
-| A. Fill, do not park | nothing | Small: prompt rules, plus the UI mark for inferred values |
+| A. Section 2: fill, flagged | nothing | Small: prompt rules, plus the UI mark for inferred values |
 | B1. Empty field, basis names a value | nothing | Small |
 | B2. Deterministic checks | nothing | Small |
 | C. Propose and verify | nothing | Medium |
@@ -721,7 +718,7 @@ with C, since each is of little use without the other.
   machine. The stored basis has to say which candidate, which checks, and
   which passage.
 - **Over-filling.** A general "fill it" rule is broader than the per-field
-  rules it replaces. The hard limit in A and the before-and-after
+  rules it replaces. The limits in section 2 and the before-and-after
   evaluation are what keep it honest.
 
 ### Not checked
