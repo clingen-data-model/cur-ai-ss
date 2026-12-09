@@ -108,8 +108,9 @@ Check that this value reads as "not de novo" everywhere downstream.
   for three unnamed children; a family-wide onset range).
 - Inheritance mechanism is not included (see Decided against).
 - Extracted variant fields are included: a c. change read from a bare
-  "235G>A", a second printed spelling of an identifier, a build named in
-  the methods all go in the field, flagged. Only harmonization's output
+  "235G>A" or a build named in the methods goes in its field, flagged. A
+  second printed spelling of an identifier has no field today and gets one
+  (`other_identifiers`, §2). Only harmonization's output
   waits for a code check (§2). Because harmonization resolves an extracted
   identifier or coordinate directly, it must be told which of its inputs
   are inferred; passing it the evidence blocks (§2, step 1) does that.
@@ -187,9 +188,20 @@ even when the cause is visible.
 Window: one base for intronic offsets, wider where the confirmation is
 strong. Never applied to a description VariantValidator accepts as written.
 
-**Fallback for spellings.** If a note in free text proves too easy to
-overlook, add a structured `other_identifiers` list to the variant (a plain
-add-column migration) for every form the paper prints.
+**Where a second spelling goes.** A new list field on the variant,
+`other_identifiers`: every other form the paper prints for this variant,
+exactly as printed, each with its citation. Today there is nowhere to put
+one. The `variant` field holds one name, `rsid` takes only "rs" plus
+digits, and a submission id such as ss802470619 lives inside the variant's
+name; the second spelling ended up in a basis, which is the parking that §1
+rules out. Extraction does not judge which spelling is the typo: the form
+the paper uses most is the name, the rest go in the list, and harmonization
+tries each.
+- Model, a JSON column added with a plain `add_column` (no table rebuild),
+  converter, a generic extraction prompt rule (only forms the paper prints,
+  never a guessed correction), and a read-only list in the Variant panel.
+- Harmonization receives it with no further work: its input is built from
+  the variant model's fields.
 
 **Before building.** Search stored harmonization notes on dev-caa for
 rejections, to see what else this touches. The table's rows beyond MASP1
