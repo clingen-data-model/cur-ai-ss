@@ -221,16 +221,30 @@ CANT1 0.36, DNAAF6 0.24, DGKE 0.14; three cross 0.2.
   none crossing 0.2, and needs the Lookup for every variant: self-host
   `weisburd/spliceai-38` or accept the public rate limit.
 
-## 4. Weeks and gestational ages (Proposed)
+## 4. Weeks and gestational ages (Proposed; gestational part Agreed)
 
 `AgeUnit` is Years, Months, Days, and the prompt says to match the unit in
-the text. PIGA IV-2 "11 weeks" and IV-4 "10 weeks" are stored as Months;
-HYLS1 Fetus 2 "15 weeks' gestation" as report age 15 Years. None were
-scored.
+the text. Two separate problems came out of it; neither was scored.
 
-- Prompt rule, cheap, first: a gestational age is never a postnatal age.
-- Add `Weeks` to the enum: migration, and a weeks case wherever an age
-  becomes an onset category.
+**Gestational age (Agreed): never filled into an age field.** A gestational
+age counts weeks of pregnancy from before birth. The age fields (report,
+onset, diagnosis, death) count from birth, so it is not a value for any of
+them. HYLS1 Fetus 2, "15 weeks' gestation", was stored as report age 15
+Years.
+- Prompt rule in the demographics step: a gestational age ("15 WG",
+  "terminated at 20 weeks", "detected at 22 weeks' gestation", "born at 34
+  weeks") is never written to an age field, in any unit.
+- The age fields stay empty for it, and the onset category says Antenatal,
+  which the prompt already supports.
+- This is not an exception to the fill rule of §1: that rule fills a value
+  the agent can name *for the field*. A gestational age is not an age at
+  onset, diagnosis, report or death. It stays in the basis.
+- No gestational-age field is added.
+
+**Weeks (Proposed).** "11 weeks old" is an ordinary postnatal age. PIGA
+IV-2 "11 weeks" and IV-4 "10 weeks" were stored as 11 and 10 Months. Add
+`Weeks` to the enum: a migration, and a weeks case wherever an age becomes
+an onset category.
 
 ## 5. Testing methods (Proposed, check first)
 
