@@ -76,6 +76,15 @@ small the change is.
   keep requiring named individuals (section 8).
 - Exon-boundary correction: one base only, or two (section 11).
 
+**Design direction (section 12)**
+
+Sections 1, 2, 5 and 11 are instances of one change in approach: let the
+agent propose, verify in code, and give the curator a suggestion to accept
+or reject. Section 12 plans it in three pieces (suggestions, a
+reconciliation pass, propose-and-verify in harmonization). Where it lands,
+it replaces the per-field prompt rules of section 2 and absorbs sections 5
+and 11.
+
 **For the curators (section 10)**
 
 - Feed back the systematic sheet errors: gnomAD single-population values,
@@ -455,6 +464,166 @@ four. Exactly one boundary within one base is the main safeguard.
 **Before building.** Search the stored harmonization notes across all papers
 on dev-caa for exon-boundary rejections, to see how many other variants this
 would touch and whether any would be corrected wrongly.
+
+## 12. Design direction: propose, verify, suggest (Plan)
+
+**Why.** The pipeline has been explicit and narrow: each agent does only
+what its rules name, and leaves a field empty or a variant unresolved when
+the paper does not say it in so many words. This review found the cost. The
+agent often had the answer and no permitted way to give it: a second
+spelling of an identifier, an onset age named in its own basis, a position
+one base from an exon boundary. Sections 1, 2, 5 and 11 are instances.
+
+**Principle.** Let the agent propose freely. Put the strictness in what
+checks the proposal and in how it reaches the curator, not in what the agent
+may consider.
+
+Three pieces, built in this order. Each is useful alone.
+
+### Prerequisite: a standing evaluation
+
+Without a way to measure, tight rules were the only protection against
+regressions. Before A to C: the scorer and a corrected answer key in the
+repo, run on a fixed set of papers before and after a change (section 10).
+
+### A. Suggestions: a proposed value a curator accepts or rejects
+
+**What.** A third state for a field beside filled and empty: a value the
+tool proposes, with its basis and citations, that feeds nothing downstream
+until a curator accepts it.
+
+**Build on flags.** A flag is already "a decision an agent made that a
+curator should look at", has an evidence block, attaches to the family,
+individual, variant, phenotype or occurrence it is about, is shown in both
+review dialogs, and can be resolved (`lib/models/flag.py`).
+
+**Steps.**
+1. Model: two nullable columns on `flags`, the field the suggestion is for
+   and the proposed value (JSON). Plain `add_column`, no table rebuild. Add
+   them to `ExtractionFlag`/`ReasoningFlag` as optional, so any agent can
+   attach a suggestion to a flag it raises.
+2. Decide: a new flag kind (`suggestion`), or the existing `inferred` and
+   `inconsistent` kinds carrying a suggestion. Recommended: reuse the kinds;
+   the kind says why, the suggestion says what to do about it.
+3. API: accept and reject on a flag. Accept writes the value through the
+   same path as a curator edit (`lib/api/direct_edits.py`), with the flag's
+   basis as the evidence, and resolves the flag. Reject resolves it. Only
+   fields on an allow-list can be written this way.
+4. UI: an Accept / Reject control on a flag that carries a suggestion, in
+   the table and in `OccurrenceReviewDialog` and `HpoReviewDialog`, with a
+   key in the review dialogs.
+5. Re-runs: a suggestion the curator rejected must not come back.
+   Extraction Verification already keeps resolved flags and shows them to
+   the model (`replace_flags(keep_resolved=True)`); other sources delete
+   theirs on re-run, which needs the same treatment for suggestions.
+
+**First fields.** Onset age, variant origin (the "not de novo" cases of
+section 1), sex. Chosen because the review has rows to measure them on.
+
+**Open.** Whether an accepted suggestion counts as a human edit for the
+edit-note requirement, and whether accepting one on a signed-off occurrence
+clears the stamp.
+
+### B. Reconciliation: one pass over the finished extraction
+
+**What.** Extraction Verification runs last, reads the extracted values
+with their basis and the cited blocks, and raises `inconsistent` flags
+(`lib/tasks/extraction_verification.py`). Extend it to find gaps as well as
+contradictions, and to answer with suggestions (A).
+
+**Three sub-passes, cheapest first.**
+1. *Empty field, basis names a value.* Input the step already builds: each
+   empty field with its basis. No paper needed. Output: a suggestion with
+   the value and the passage. This is section 2 without changing any
+   extraction prompt.
+2. *Deterministic checks.* Code, not a model: a homozygous variant with
+   origin Unknown or De novo; onset after diagnosis; death before report; an
+   age unit implausible for the person described; a segregation count above
+   the family's genotyped members. Each raises a flag, with a suggestion
+   where the fix is determined (homozygous: not de novo).
+3. *One step found it, another did not use it.* The figure description
+   holds a pedigree legend the phenotype step ignored (section 6);
+   extraction's notes hold an identifier harmonization never saw (section
+   5). Input: the upstream basis beside the downstream row. Output:
+   suggestions, or a queued re-run of the downstream step with the fact as
+   its note.
+
+**Guards.**
+- The "never fill" rule of section 2 applies: no suggestion for a value the
+  paper does not tie to one person.
+- A cap per paper and per field, so a noisy paper cannot bury the review in
+  suggestions.
+- The primary steps stay as conservative as they are. This pass is additive.
+
+**Measure.** On the validation papers: how many suggestions, how many match
+the corrected key, how many a curator would have to reject.
+
+### C. Propose and verify in harmonization
+
+**What.** Harmonization is a fixed sequence of states with call limits
+("clinvar_lookup EXACTLY ONCE", "dbsnp_lookup EXACTLY ONCE"). When the
+sequence runs out it returns nothing, even if the agent can see what went
+wrong. Add a way out that is checked by code.
+
+**Steps.**
+1. A deterministic tool, `verify_candidate`: the agent gives a candidate
+   (an HGVS description, a coordinate or an identifier) and the facts the
+   paper states about the variant. The tool resolves the candidate and
+   reports each check as pass, fail or not applicable:
+   - reference and alternate bases match the paper's;
+   - the position is in the target gene, or at the distance the paper states;
+   - the predicted protein change is the paper's;
+   - the intron, exon or splice-site type is the paper's
+     (`intron_boundaries` already reads the exon structure).
+2. A new last state before finalization, entered only when the existing
+   states return nothing: the agent may propose a small number of
+   candidates, each with the sentence or figure in the paper that motivates
+   it. Candidates come from the paper or from a named, limited kind of
+   correction (another printed spelling; the nearest exon boundary within
+   one base), never from free guessing.
+3. Acceptance is the tool's verdict, not the agent's: every applicable
+   check passes, at least two independent checks applied, and exactly one
+   candidate survives. The result is stored with an inferred flag, medium
+   confidence at most, and the correction stated in the basis.
+4. A candidate that passes only one check is not written. It becomes a
+   suggestion on the variant (A).
+5. Replace "exactly once" with a budget of lookups per variant, so trying a
+   second spelling is allowed.
+6. Sections 5 (part 2) and 11 become the first two candidate kinds, not
+   separate mechanisms.
+
+**Measure.** The two known cases (BUB1B, MASP1) resolve to the curators'
+coordinates; no variant that harmonizes today changes; and a search of the
+stored harmonization notes across all papers shows what else would be
+touched.
+
+### Order and size
+
+| Step | Depends on | Size |
+|---|---|---|
+| Evaluation in the repo, corrected key | nothing | Medium, mostly existing scripts |
+| A. Suggestions | nothing | Medium: migration, API, UI in three places |
+| B1. Empty field, basis names a value | A | Small |
+| B2. Deterministic checks | A for suggestions; flags alone work today | Small |
+| C. Propose and verify | A for step 4 only | Medium |
+| B3. Cross-step gaps | A, and re-run plumbing | Larger, do last |
+
+### Risks
+
+- **Suggestion fatigue.** If curators accept without reading, a suggestion
+  is a guess with a rubber stamp. The caps in B and a visible basis on every
+  suggestion are the mitigation; watch acceptance rates.
+- **Predictability.** A candidate step is harder to debug than a state
+  machine. The stored basis has to say which candidate, which checks, and
+  which passage.
+- **Scope creep in prompts.** Candidate kinds and suggestion fields are
+  allow-lists, extended one at a time with a measured case behind each.
+
+### Not checked
+
+How much of A the review dialogs already support beyond showing flags, and
+what Extraction Verification's input costs in tokens once empty fields are
+added (B1).
 
 ## Decided against
 
