@@ -3,6 +3,7 @@
  * basis text, the key legend, the check that keeps a review's keys out of a
  * field the curator is typing in, and the split between the review and the
  * paper, which can be dragged narrower or folded away. */
+import { SectionLabel } from '@/components/SectionLabel'
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import type { Citation } from '@/api/generated/types.gen'
@@ -103,12 +104,12 @@ export function Quotes({ citations }: { citations: Citation[] }) {
 
 export function StepLabel({ step, children }: { step: number; children: ReactNode }) {
   return (
-    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+    <SectionLabel className="flex items-center gap-1.5">
       <span className="flex size-4 items-center justify-center rounded-full bg-muted text-[10px] text-foreground">
         {step}
       </span>
       {children}
-    </p>
+    </SectionLabel>
   )
 }
 

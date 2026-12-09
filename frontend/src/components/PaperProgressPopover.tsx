@@ -6,6 +6,7 @@
  * GeneTable, which was its only caller until the papers table needed the same
  * click target on its own status cell.
  */
+import { TRIGGER_CLASSNAME } from '@/components/EvidencePopover'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -97,7 +98,7 @@ export function PaperProgressPopover({
                   setRerunType(undefined)
                   setRerunOpen(true)
                 }}
-                className="flex items-center justify-center size-6 shrink-0 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className={`${TRIGGER_CLASSNAME} shrink-0`}
               >
                 <RefreshCw className="size-3.5" />
               </button>

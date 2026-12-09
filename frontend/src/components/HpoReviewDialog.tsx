@@ -21,6 +21,7 @@
  * inline PdfHighlightProvider, so a flag's View in PDF lands in this pane
  * rather than opening the paper page's sheet on top of the modal -- the same
  * arrangement as the occurrence review (OccurrenceReviewDialog.tsx). */
+import { OutLink } from '@/components/OutLink'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -131,14 +132,9 @@ function TermDetail({
         {hpo ? (
           <div className="flex flex-wrap items-baseline gap-2">
             <h3 className="text-base font-semibold">{hpo.name}</h3>
-            <a
-              href={`https://hpo.jax.org/app/browse/term/${hpo.id}`}
-              target="_blank"
-              rel="noreferrer"
-              className="text-link hover:underline"
-            >
+            <OutLink href={`https://hpo.jax.org/app/browse/term/${hpo.id}`}>
               <code className="text-xs">{hpo.id}</code>
-            </a>
+            </OutLink>
           </div>
         ) : (
           <p className="text-muted-foreground">No HPO term linked</p>

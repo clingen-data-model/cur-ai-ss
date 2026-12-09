@@ -11,6 +11,8 @@
  *   rather than extracted, so no evidence icons. In-silico scores are graded
  *   against seqr's colour ranges (lib/predictorBands.ts)
  */
+import { SECTION_LABEL_CLASSNAME, SectionLabel } from '@/components/SectionLabel'
+import { OutLink } from '@/components/OutLink'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -71,19 +73,13 @@ function formatAlleleCounts(ac?: number | null, an?: number | null): string {
 function AnnotationSection({ title, links, first }: { title: string; links: ExternalLink[]; first?: boolean }) {
   return (
     <div className={`flex items-baseline justify-between gap-2 mb-1 ${first ? 'mt-1' : 'mt-3'}`}>
-      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{title}</p>
+      <SectionLabel>{title}</SectionLabel>
       {links.length > 0 && (
         <div className="flex flex-wrap justify-end gap-x-3 gap-y-0.5">
           {links.map((link) => (
-            <a
-              key={link.label}
-              href={link.href}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-primary hover:underline"
-            >
+            <OutLink key={link.label} href={link.href} className="text-xs">
               {link.label}
-            </a>
+            </OutLink>
           ))}
         </div>
       )}
@@ -233,6 +229,8 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['variants', paperId] })
+      // A changed harmonized value queues Variant Annotation on the server.
+      queryClient.invalidateQueries({ queryKey: ['paper-tasks', paperId] })
       // Editing a variant sets updated_by_user_id, which backs the papers
       // table's touched_by filter -- without this, "worked on by" stays
       // stale until the 5-minute staleTime lapses on its own.
@@ -278,8 +276,14 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
         label={label}
         paper={paper}
         // Coordinates are not compared: the paper's are free text, often on
-        // another build.
-        differs={field !== 'gnomad_style_coordinates' && differsFromPaper(paper.value, harmonized?.[field])}
+        // another build. Nor is HGVS g. unless the paper is known to be on
+        // GRCh38, the build harmonization writes: every position of a GRCh37
+        // paper differs, which says nothing about the harmonization.
+        differs={
+          field !== 'gnomad_style_coordinates' &&
+          (field !== 'hgvs_g' || /^(GRCh38|hg38)$/i.test(String(variant.genome_build_evidence.value ?? ''))) &&
+          differsFromPaper(paper.value, harmonized?.[field])
+        }
         harmonized={
           harmonized ? (
             <>
@@ -351,7 +355,7 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
         </div>
 
         <TabsContent value="identity" className="max-w-4xl pt-3">
-          <div className={`${IDENTITY_GRID} hidden border-b pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide @3xl:grid`}>
+          <div className={`${IDENTITY_GRID} ${SECTION_LABEL_CLASSNAME} hidden border-b pb-1 @3xl:grid`}>
             <span />
             <span>In the paper</span>
             <span>Harmonized</span>
@@ -419,7 +423,7 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
           {!annotated ? (
             <p className="max-w-2xl text-sm text-muted-foreground">
               {Object.keys(harmonized?.field_edits ?? {}).length > 0
-                ? 'Editing a harmonized value cleared this variant\u2019s annotations, since they were looked up from the old value. Use Re-annotate to look them up again.'
+                ? 'Editing a harmonized value cleared this variant\u2019s annotations, since they were looked up from the old value. They are being looked up again from the new one.'
                 : 'This variant has not been annotated yet.'}
             </p>
           ) : (

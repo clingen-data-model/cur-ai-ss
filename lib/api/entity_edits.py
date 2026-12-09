@@ -31,6 +31,8 @@ from lib.models.patient_variant_occurrences import (
 )
 from lib.models.user import UserDB
 from lib.models.variant import VariantCreateRequest, VariantUpdateRequest
+from lib.tasks.misc import enqueue_task
+from lib.tasks.models import TaskType
 
 
 class EditError(Exception):
@@ -289,11 +291,36 @@ def update_variant(
         else None
     )
     if harmonized_update is not None:
-        if variant.harmonized_variant is None:
+        harmonized = variant.harmonized_variant
+        if harmonized is None:
             raise EditError(409, 'Variant has not been harmonized by the server yet')
-        harmonized_update.apply_to(variant.harmonized_variant, editor, session)
-        # delete-orphan cascade removes the row
-        variant.annotated_variant = None
+        fields = harmonized_update.model_dump(
+            exclude_unset=True, exclude={'human_edit_note'}
+        )
+        changed = any(getattr(harmonized, f) != value for f, value in fields.items())
+        harmonized_update.apply_to(harmonized, editor, session)
+        # Saving a field's existing value is not an edit (apply_to records no
+        # history for it either), so the annotations it was looked up from
+        # still hold.
+        if changed:
+            # delete-orphan cascade removes the row
+            variant.annotated_variant = None
+            # ...and the lookup runs again from the edited values. Until
+            # 2026-12-08 the curator had to press Re-annotate, and a variant
+            # whose coordinates had just been corrected sat with no
+            # annotations until someone noticed. Annotation alone: its
+            # successor is the whole paper's Extraction Verification, which
+            # one field edit does not warrant. No snapshot either, unlike a
+            # curator's own re-run: the edit is in the history and annotation
+            # only rewrites the row this edit already cleared.
+            enqueue_task(
+                session,
+                paper_id=paper_id,
+                task_type=TaskType.VARIANT_ANNOTATION,
+                variant_id=variant.id,
+                skip_successors=True,
+                updated_by_user_id=editor.id,
+            )
     session.flush()
     return variant
 

@@ -221,6 +221,15 @@ The signature component: the panel that opens under a table row or inside a revi
 ### Detail row
 Label (Slate Note, 0.875rem) on the left, value on the right, then the basis popover and View in PDF icons. A looked-up value (an annotation) has no evidence icons. Empty fields may fold into one line ("Not given in the paper (6): ...") that expands on click.
 
+### Section label
+The small uppercase heading over a group of rows or steps ("ClinVar", a family in a review): 0.75rem, semibold, wide tracking, Slate Note. One definition (`SectionLabel`).
+
+### Out-link
+A text link to a record on another site (gnomAD, ClinVar, the HPO browser): Link Blue, underlined on hover, opens in a new tab. One definition (`OutLink`); links within the app are not out-links.
+
+### Legend
+The tooltip of a graded value: every colour with what it stands for, the current one in bold, and the source of the colours on the last line. Dots carry a faint light outline so a dark one reads on the navy tooltip.
+
 ### Tabs
 A compact segmented control: a Bench Mist track with the selected tab as a white, softly rounded chip.
 

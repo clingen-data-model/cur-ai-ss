@@ -7,6 +7,7 @@
  * "0 extracting" would be noise occupying the header for the state it spends
  * almost all its time in.
  */
+import { TRIGGER_CLASSNAME } from '@/components/EvidencePopover'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -142,7 +143,7 @@ function PaperRow({
               setRerunType(undefined)
               setRerunOpen(true)
             }}
-            className="flex items-center justify-center size-6 shrink-0 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer transition-colors"
+            className={`${TRIGGER_CLASSNAME} shrink-0`}
           >
             <RefreshCw className="size-3.5" />
           </button>

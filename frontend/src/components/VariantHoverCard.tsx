@@ -1,6 +1,7 @@
 /* Small "at a glance" annotation snippet for the Occurrences table's
  * Variant column hover card -- ClinVar/gnomAD/gnomAD-style id, in the spirit
  * of the pptx curation export's variant summary (lib/misc/curation/summary.py). */
+import { OutLink } from '@/components/OutLink'
 import type { VariantResp } from '@/api/generated/types.gen'
 import { gnomadUrl, clinGenUrl, clinVarRecordUrl, isCaid } from '@/lib/variantLinks'
 import { formatGnomadPopulation } from '@/lib/gnomadPopulations'
@@ -31,24 +32,14 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
       {(gnomadCoords || caid) && (
         <div className="flex items-center justify-between gap-2">
           {gnomadCoords && (
-            <a
-              href={gnomadUrl(gnomadCoords)}
-              target="_blank"
-              rel="noreferrer"
-              className="truncate font-mono text-xs text-primary hover:underline"
-            >
+            <OutLink href={gnomadUrl(gnomadCoords)} className="truncate font-mono text-xs">
               {gnomadCoords}
-            </a>
+            </OutLink>
           )}
           {caid && (
-            <a
-              href={clinGenUrl(caid)}
-              target="_blank"
-              rel="noreferrer"
-              className="shrink-0 font-mono text-xs text-primary hover:underline"
-            >
+            <OutLink href={clinGenUrl(caid)} className="shrink-0 font-mono text-xs">
               {caid}
-            </a>
+            </OutLink>
           )}
         </div>
       )}
@@ -57,14 +48,7 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
         <dt className="text-muted-foreground">ClinVar</dt>
         <dd className="text-right truncate">
           {annotated?.pathogenicity && annotated.clinvar_variation_id ? (
-            <a
-              href={clinVarRecordUrl(annotated.clinvar_variation_id)}
-              target="_blank"
-              rel="noreferrer"
-              className="text-primary hover:underline"
-            >
-              {clinVarSummary}
-            </a>
+            <OutLink href={clinVarRecordUrl(annotated.clinvar_variation_id)}>{clinVarSummary}</OutLink>
           ) : annotated?.pathogenicity
             ? clinVarSummary
             : caid

@@ -1352,6 +1352,42 @@ def test_update_variant_harmonized_field_records_edit_history(
     assert edit_rows[0].note == 'Registry lookup by hand'
 
 
+def test_update_variant_harmonized_edit_queues_annotation(
+    client, db_session, seeded_paper, seeded_variant
+):
+    """A changed harmonized value clears the annotations looked up from the
+    old one and queues the lookup again, for that variant alone; saving the
+    value a field already has does neither."""
+
+    def annotation_tasks():
+        return (
+            db_session.query(TaskDB)
+            .filter(
+                TaskDB.paper_id == seeded_paper.id,
+                TaskDB.type == TaskType.VARIANT_ANNOTATION,
+            )
+            .all()
+        )
+
+    url = f'/papers/{seeded_paper.id}/variants/{seeded_variant.id}'
+    assert (
+        client.patch(
+            url, json={'harmonized_variant': {'rsid': 'rs80357906'}}
+        ).status_code
+        == 200
+    )  # already this value
+    assert annotation_tasks() == []
+
+    assert (
+        client.patch(url, json={'harmonized_variant': {'caid': 'CA999999'}}).status_code
+        == 200
+    )
+    [task] = annotation_tasks()
+    assert task.variant_id == seeded_variant.id
+    assert task.status == TaskStatus.PENDING
+    assert task.skip_successors is True
+
+
 def test_update_variant_harmonized_unchanged_value_records_no_edit(
     client, db_session, seeded_paper, seeded_variant
 ):
