@@ -82,8 +82,9 @@ small the change is.
 **Design direction (section 12)**
 
 Sections 1, 2, 5 and 11 are instances of one change in approach: let the
-agent propose, verify in code, and give the curator a suggestion to accept
-or reject. Section 12 plans it in four pieces (suggestions, a
+agent propose, verify in code, and put the value in the field, flagged,
+where a curator will review it. Section 12 plans it in four pieces (fill
+the value instead of parking it in the basis, a
 reconciliation pass, propose-and-verify in harmonization, and handing
 harmonization the evidence behind its input). Where it lands,
 it replaces the per-field prompt rules of section 2 and absorbs sections 5
@@ -486,7 +487,7 @@ the paper gives:
 | Intronic offset not at an exon boundary (this case) | Exactly one boundary within the window; the intron, exon or splice-site type the paper names | Medium |
 | Reference base does not match, protein change stated | The predicted protein change is the paper's | Strong. Already done for exonic changes by the numbering window (State 0); extend the same idea to other rejections |
 | Reference base does not match, a deletion or duplication naming its bases | The stated bases occur at exactly one place in the window | Medium to strong, by length |
-| Reference base does not match, single base, no protein change | Nothing beyond one base, which fits by chance one time in four | Weak: a suggestion only, never written |
+| Reference base does not match, single base, no protein change | Nothing beyond one base, which fits by chance one time in four | Weak: named in a flag, never written |
 | Position past the end of the transcript, or in the wrong region (UTR for a coding change) | Usually another transcript or numbering scheme, not a nearby base | Leave to the transcript search |
 
 **Shape.** One deterministic tool, `nearby_valid_descriptions(transcript,
@@ -494,8 +495,8 @@ description, window)`, returning every description in the window the
 transcript accepts, each with its predicted protein, its exon or intron and
 its distance from the stated position. The agent compares those with the
 paper; acceptance follows section 12C: every applicable check passes, at
-least two applied, exactly one candidate survives. Otherwise it is a
-suggestion (12A) or nothing.
+least two applied, exactly one candidate survives. Otherwise the candidate
+is named in a flag and nothing is written.
 
 **Window.** Start at one base for intronic offsets. For a stated protein
 change or a multi-base deletion the confirmation is strong enough to allow
@@ -530,77 +531,91 @@ Without a way to measure, tight rules were the only protection against
 regressions. Before A to C: the scorer and a corrected answer key in the
 repo, run on a fixed set of papers before and after a change (section 10).
 
-### A. Suggestions: a proposed value a curator accepts or rejects
+### A. Fill the value; do not park it in the basis
 
-**What.** A third state for a field beside filled and empty: a value the
-tool proposes, with its basis and citations, that feeds nothing downstream
-until a curator accepts it.
+**Revised 8 December.** The first draft of this piece added a separate
+"suggestion" state with its own accept and reject. That is redundant: every
+value the tool extracts is already a suggestion. Nothing is final until a
+curator confirms it. The problem is narrower. The tool finds a value and
+writes it into the basis text of an empty field, where it is neither
+suggested nor reviewable.
 
-**Build on flags.** A flag is already "a decision an agent made that a
-curator should look at", has an evidence block, attaches to the family,
-individual, variant, phenotype or occurrence it is about, is shown in both
-review dialogs, and can be resolved (`lib/models/flag.py`).
+**Rule.** When an agent's basis would name a specific value for this row,
+that value goes in the field, with an inferred flag saying what it rests on.
+The basis explains a value; it is not a place to leave one.
 
 **Steps.**
-1. Model: two nullable columns on `flags`, the field the suggestion is for
-   and the proposed value (JSON). Plain `add_column`, no table rebuild. Add
-   them to `ExtractionFlag`/`ReasoningFlag` as optional, so any agent can
-   attach a suggestion to a flag it raises.
-2. Decide: a new flag kind (`suggestion`), or the existing `inferred` and
-   `inconsistent` kinds carrying a suggestion. Recommended: reuse the kinds;
-   the kind says why, the suggestion says what to do about it.
-3. API: accept and reject on a flag. Accept writes the value through the
-   same path as a curator edit (`lib/api/direct_edits.py`), with the flag's
-   basis as the evidence, and resolves the flag. Reject resolves it. Only
-   fields on an allow-list can be written this way.
-4. UI: an Accept / Reject control on a flag that carries a suggestion, in
-   the table and in `OccurrenceReviewDialog` and `HpoReviewDialog`, with a
-   key in the review dialogs.
-5. Re-runs: a suggestion the curator rejected must not come back.
-   Extraction Verification already keeps resolved flags and shows them to
-   the model (`replace_flags(keep_resolved=True)`); other sources delete
-   theirs on re-run, which needs the same treatment for suggestions.
+1. One shared rule in the extraction spec every agent reads
+   (`CORE_EXTRACTION_SPEC`), not one rule per field: if you can name the
+   value, fill it and flag it as inferred; leave a field empty only when
+   you cannot name a value for this row. The per-field notes of section 2
+   become examples under it, not separate rules.
+2. Remove or soften the prompt lines that forbid a stated inference
+   outright (sex from sex-specific clinical facts; variant origin "Unknown
+   when parents were not tested"; onset only when the word is used). List
+   them first; each was written for a reason, and docs/pipeline.md records
+   some.
+3. Keep the one hard limit: no value the paper does not tie to this row
+   (ages "3, 9 and 13" for three unnamed children, a family-wide range).
+4. When there are two candidates, the better one goes in the field and the
+   flag names the other.
+5. Make an inferred value look different from a stated one wherever
+   curators read it (the tables and both review dialogs), and make clearing
+   a single field as quick as accepting it. Today reject in the occurrence
+   review deletes the whole occurrence.
 
-**First fields.** Onset age, variant origin (the "not de novo" cases of
-section 1), sex. Chosen because the review has rows to measure them on.
+**What this leaves out, and why.**
+- No new flag columns, endpoints or accept flow.
+- Variant identity is the exception to "fill it": a coordinate is written
+  only when code has verified it (C). An unverified candidate is named in
+  the flag, because a wrong coordinate pulls in another variant's
+  frequency, ClinVar record and scores.
 
-**Open.** Whether an accepted suggestion counts as a human edit for the
-edit-note requirement, and whether accepting one on a signed-off occurrence
-clears the stamp.
+**Two things to keep in view.**
+- Inferred values feed the computed steps (segregation counts, LOD,
+  points) before anyone reviews them. They are flagged and provisional like
+  everything else, but a curator reading a score should be able to see that
+  it rests on an inferred input.
+- Confirmation is only recorded for occurrences and HPO terms. Ages, sex
+  and the other individual fields have no sign-off stamp, so "everything
+  must be confirmed" is true as practice but not enforced there. More
+  inferred values in those fields raises the question of whether the
+  individual needs a stamp too.
 
 ### B. Reconciliation: one pass over the finished extraction
 
 **What.** Extraction Verification runs last, reads the extracted values
 with their basis and the cited blocks, and raises `inconsistent` flags
 (`lib/tasks/extraction_verification.py`). Extend it to find gaps as well as
-contradictions, and to answer with suggestions (A).
+contradictions. It is the safety net for A: what the extraction steps still
+leave in the basis, this pass moves into the field, flagged.
 
 **Three sub-passes, cheapest first.**
 1. *Empty field, basis names a value.* Input the step already builds: each
-   empty field with its basis. No paper needed. Output: a suggestion with
-   the value and the passage. This is section 2 without changing any
-   extraction prompt.
+   empty field with its basis. No paper needed. Output: the value written
+   to the field with an inferred flag and the passage. Its count per paper
+   is also the measure of how well rule A is being followed.
 2. *Deterministic checks.* Code, not a model: a homozygous variant with
    origin Unknown or De novo; onset after diagnosis; death before report; an
    age unit implausible for the person described; a segregation count above
-   the family's genotyped members. Each raises a flag, with a suggestion
-   where the fix is determined (homozygous: not de novo).
+   the family's genotyped members. Each raises a flag, and writes the
+   value where the fix is determined (homozygous: not de novo).
 3. *One step found it, another did not use it.* The figure description
    holds a pedigree legend the phenotype step ignored (section 6);
    extraction's notes hold an identifier harmonization never saw (section
-   5). Input: the upstream basis beside the downstream row. Output:
-   suggestions, or a queued re-run of the downstream step with the fact as
-   its note.
+   5). Input: the upstream basis beside the downstream row. Output: a
+   flagged value, or a queued re-run of the downstream step with the fact
+   as its note.
 
 **Guards.**
-- The "never fill" rule of section 2 applies: no suggestion for a value the
-  paper does not tie to one person.
+- The hard limit of A applies: no value the paper does not tie to one
+  person.
 - A cap per paper and per field, so a noisy paper cannot bury the review in
-  suggestions.
-- The primary steps stay as conservative as they are. This pass is additive.
+  flags.
+- It never overwrites a value a step filled or a curator edited.
 
-**Measure.** On the validation papers: how many suggestions, how many match
-the corrected key, how many a curator would have to reject.
+**Measure.** On the validation papers: how many values it fills, how many
+match the corrected key, how many a curator would have to clear.
 
 ### C. Propose and verify in harmonization
 
@@ -629,8 +644,8 @@ wrong. Add a way out that is checked by code.
    check passes, at least two independent checks applied, and exactly one
    candidate survives. The result is stored with an inferred flag, medium
    confidence at most, and the correction stated in the basis.
-4. A candidate that passes only one check is not written. It becomes a
-   suggestion on the variant (A).
+4. A candidate that passes only one check is not written. It is named in
+   an unresolved flag on the variant, with the check it passed.
 5. Replace "exactly once" with a budget of lookups per variant, so trying a
    second spelling is allowed.
 6. Sections 5 (part 2) and 11 become the first two candidate kinds, not
@@ -689,29 +704,31 @@ with C, since each is of little use without the other.
 | Step | Depends on | Size |
 |---|---|---|
 | Evaluation in the repo, corrected key | nothing | Medium, mostly existing scripts |
-| A. Suggestions | nothing | Medium: migration, API, UI in three places |
-| B1. Empty field, basis names a value | A | Small |
-| B2. Deterministic checks | A for suggestions; flags alone work today | Small |
-| C. Propose and verify | A for step 4 only | Medium |
+| A. Fill, do not park | nothing | Small: prompt rules, plus the UI mark for inferred values |
+| B1. Empty field, basis names a value | nothing | Small |
+| B2. Deterministic checks | nothing | Small |
+| C. Propose and verify | nothing | Medium |
 | D. Evidence handed to harmonization | nothing; pairs with C | Small |
-| B3. Cross-step gaps | A, and re-run plumbing | Larger, do last |
+| B3. Cross-step gaps | re-run plumbing | Larger, do last |
 
 ### Risks
 
-- **Suggestion fatigue.** If curators accept without reading, a suggestion
-  is a guess with a rubber stamp. The caps in B and a visible basis on every
-  suggestion are the mitigation; watch acceptance rates.
+- **Flag fatigue.** More inferred values means more flags. If curators stop
+  reading them, an inference passes as a stated fact. The visible mark on
+  inferred values and the caps in B are the mitigation; watch how often
+  inferred values are cleared.
 - **Predictability.** A candidate step is harder to debug than a state
   machine. The stored basis has to say which candidate, which checks, and
   which passage.
-- **Scope creep in prompts.** Candidate kinds and suggestion fields are
-  allow-lists, extended one at a time with a measured case behind each.
+- **Over-filling.** A general "fill it" rule is broader than the per-field
+  rules it replaces. The hard limit in A and the before-and-after
+  evaluation are what keep it honest.
 
 ### Not checked
 
-How much of A the review dialogs already support beyond showing flags, and
-what Extraction Verification's input costs in tokens once empty fields are
-added (B1).
+Whether the tables and review dialogs can already mark a field as
+inferred, which prompt lines forbid inference today, and what Extraction
+Verification's input costs in tokens once empty fields are added (B1).
 
 ## Decided against
 
