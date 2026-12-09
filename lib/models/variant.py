@@ -217,6 +217,16 @@ class HarmonizedVariant(BaseModel):
     hgvs_g: Optional[str] = None
 
 
+class FieldEditResp(BaseModel):
+    """Who last edited one field, and when."""
+
+    edited_by_user_id: int | None = None
+    edited_by_name: str | None = None
+    edited_by_is_active: bool | None = None
+    edited_at: UtcDatetime | None = None
+    human_edit_note: str | None = None
+
+
 class HarmonizedVariantResp(BaseModel):
     """Response model for harmonized variants."""
 
@@ -228,6 +238,10 @@ class HarmonizedVariantResp(BaseModel):
     hgvs_g: Optional[str] = None
     updated_by_user_id: int | None = None
     updated_by: UserSummaryResp | None = None
+    # The latest curator edit of each field that has one, keyed by field name.
+    # The six fields share one reasoning block, whose own attribution is the
+    # most recent of these: it says the variant was edited, this says where.
+    field_edits: dict[str, FieldEditResp] = Field(default_factory=dict)
 
 
 class VariantResp(BaseModel):
@@ -304,6 +318,10 @@ class HarmonizedVariantUpdate(PatchModel):
     hgvs_c: str | None = None
     hgvs_p: str | None = None
     hgvs_g: str | None = None
+    # Why the curator changed the fields in this request. It is kept on each
+    # changed field's edit row (edits.note): these fields have no evidence
+    # column to hold a note, unlike the variant's other editable fields.
+    human_edit_note: str | None = None
 
     def apply_to(  # type: ignore[override]
         self,
@@ -311,7 +329,9 @@ class HarmonizedVariantUpdate(PatchModel):
         editor: 'UserDB | None' = None,
         session: 'Session | None' = None,
     ) -> None:
-        for field, value in self.model_dump(exclude_unset=True).items():
+        fields = self.model_dump(exclude_unset=True)
+        note = (fields.pop('human_edit_note', None) or '').strip() or None
+        for field, value in fields.items():
             old_value = getattr(obj, field, None)
             setattr(obj, field, value)
             if editor is not None and session is not None and old_value != value:
@@ -321,7 +341,7 @@ class HarmonizedVariantUpdate(PatchModel):
                 # same reason (see PatchModel._apply_field).
                 from lib.models.edit import record_edit
 
-                record_edit(session, obj, field, editor, old_value=old_value)
+                record_edit(session, obj, field, editor, old_value=old_value, note=note)
         self.stamp_updated_by(obj, editor)
 
 

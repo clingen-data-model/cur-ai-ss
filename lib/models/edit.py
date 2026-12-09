@@ -111,6 +111,11 @@ class EditDB(Base):
     # instead of storing/decoding a duplicate.
     old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # The curator's note for this edit, for a field with no evidence column of
+    # its own to hold one (the harmonized-variant fields). NULL elsewhere:
+    # every other field keeps its note in its evidence JSON.
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # user_id is the source of truth for who made the edit, resolved live via
     # the relationship below rather than a frozen name snapshot -- this app
     # never hard-deletes a user row (accounts are deactivated via
@@ -177,6 +182,7 @@ def record_edit(
     editor: 'UserDB',
     *,
     old_value: Any = None,
+    note: str | None = None,
 ) -> None:
     """Append one edit-history row for a single field on ``obj``, recording the
     value it changed from (the value it changed to is always the entity's own
@@ -193,6 +199,7 @@ def record_edit(
             user_id=editor.id,
             edited_at=datetime.now(timezone.utc),
             old_value=_serialize_edit_value(old_value),
+            note=note,
             **{fk_column: entity_id},
         )
     )

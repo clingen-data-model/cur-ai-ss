@@ -6,6 +6,7 @@ import { gnomadUrl, clinGenUrl, clinVarRecordUrl, isCaid } from '@/lib/variantLi
 import { formatGnomadPopulation } from '@/lib/gnomadPopulations'
 import { formatSpliceAI } from '@/lib/spliceai'
 import { formatAf } from '@/lib/alleleFrequency'
+import { ClinVarSignificance, PredictorScore, ReviewStars } from '@/components/VariantAnnotationMarks'
 
 export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
   const harmonized = variant.harmonized_variant.value
@@ -16,9 +17,12 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
   const popmaxAf = formatAf(annotated?.gnomad_popmax_af)
   const topLevelAf = formatAf(annotated?.gnomad_top_level_af)
   const spliceAi = formatSpliceAI(annotated?.spliceai)
-  const clinVarSummary =
-    annotated?.pathogenicity &&
-    `${annotated.pathogenicity}${annotated.stars != null ? ` (${'⭐'.repeat(annotated.stars) || '0⭐'})` : ''}`
+  const clinVarSummary = annotated?.pathogenicity && (
+    <span className="inline-flex items-center justify-end gap-1.5">
+      <ClinVarSignificance significance={annotated.pathogenicity} />
+      {annotated.stars != null && <ReviewStars stars={annotated.stars} />}
+    </span>
+  )
 
   return (
     <div className="space-y-1.5">
@@ -82,14 +86,18 @@ export function VariantHoverCardContent({ variant }: { variant: VariantResp }) {
         {annotated?.revel != null && (
           <>
             <dt className="text-muted-foreground">REVEL</dt>
-            <dd className="text-right">{annotated.revel.toFixed(3)}</dd>
+            <dd className="text-right">
+              <PredictorScore name="revel" score={annotated.revel} text={annotated.revel.toFixed(3)} compact />
+            </dd>
           </>
         )}
 
         {spliceAi && (
           <>
             <dt className="text-muted-foreground">SpliceAI</dt>
-            <dd className="text-right truncate">{spliceAi}</dd>
+            <dd className="text-right">
+              <PredictorScore name="spliceai" score={annotated?.spliceai?.max_score} text={spliceAi} compact />
+            </dd>
           </>
         )}
       </dl>

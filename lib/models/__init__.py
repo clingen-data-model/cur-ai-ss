@@ -124,6 +124,7 @@ from lib.models.variant import (
     AnnotatedVariant,
     AnnotatedVariantDB,
     AnnotatedVariantResp,
+    FieldEditResp,
     HarmonizedVariant,
     HarmonizedVariantDB,
     HarmonizedVariantResp,

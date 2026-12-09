@@ -14,3 +14,14 @@ export function formatAf(af: number | null | undefined): string | null {
   if (af === 0) return '0'
   return af.toFixed(DECIMAL_PLACES)
 }
+
+/** "1 in 25,000" for 0.00004003: the frequency as a count of people's
+ * alleles, to two significant figures, which reads as rare or common without
+ * counting zeros. Null for no value, zero, or a frequency above one in ten,
+ * where the decimal already reads plainly. */
+export function formatOneIn(af: number | null | undefined): string | null {
+  if (af == null || af <= 0 || af > 0.1) return null
+  const n = 1 / af
+  const magnitude = 10 ** (Math.floor(Math.log10(n)) - 1)
+  return `1 in ${(Math.round(n / magnitude) * magnitude).toLocaleString()}`
+}

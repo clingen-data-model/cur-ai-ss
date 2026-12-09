@@ -128,6 +128,7 @@ from lib.models import (
     FamilyDB,
     FamilyResp,
     FamilyUpdateRequest,
+    FieldEditResp,
     FileFormat,
     GeneDB,
     GeneResp,
@@ -2302,6 +2303,19 @@ def _variant_to_resp(row: VariantDB, session: Session) -> VariantResp:
             _set_attribution(
                 harmonized, max(harmonized_edits.values(), key=lambda e: e.edited_at)
             )
+            assert harmonized.value is not None
+            harmonized.value.field_edits = {
+                field_name: FieldEditResp(
+                    edited_by_user_id=edit.user_id,
+                    edited_by_name=_editor_display_name(edit.user)
+                    if edit.user
+                    else None,
+                    edited_by_is_active=edit.user.is_active if edit.user else None,
+                    edited_at=edit.edited_at,
+                    human_edit_note=edit.note,
+                )
+                for field_name, edit in harmonized_edits.items()
+            }
     else:
         harmonized = AttributedReasoningBlock[HarmonizedVariantResp | None](
             value=None,

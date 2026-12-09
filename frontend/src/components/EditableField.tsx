@@ -25,6 +25,11 @@ import { pillColorFor } from '@/lib/pillColors'
 
 const NONE_VALUE = '__none__'
 
+/** The classes of a detail row, with the occurrence review's highlight of
+ * the field in focus. */
+export const FIELD_ROW_CLASSNAME =
+  'py-1.5 border-b last:border-0 data-[review-active=true]:rounded data-[review-active=true]:-mx-2 data-[review-active=true]:px-2 data-[review-active=true]:bg-amber-50 data-[review-active=true]:ring-2 data-[review-active=true]:ring-amber-400 dark:data-[review-active=true]:bg-amber-950/30'
+
 function FieldRow({
   label,
   evidence,
@@ -45,7 +50,7 @@ function FieldRow({
     // data-review-field: a stop for the occurrence review's j/k.
     <div
       data-review-field
-      className="flex items-center justify-between gap-3 py-1.5 border-b last:border-0 data-[review-active=true]:rounded data-[review-active=true]:-mx-2 data-[review-active=true]:px-2 data-[review-active=true]:bg-amber-50 data-[review-active=true]:ring-2 data-[review-active=true]:ring-amber-400 dark:data-[review-active=true]:bg-amber-950/30"
+      className={`flex items-center justify-between gap-3 ${FIELD_ROW_CLASSNAME}`}
     >
       <span className="text-sm text-muted-foreground shrink-0 w-44">{label}</span>
       <div className="flex items-center gap-1 flex-1 justify-end min-w-0">
@@ -162,7 +167,9 @@ export function EditableSwitchRow({
   )
 }
 
-export function EditableTextRow({
+/** The input of an EditableTextRow with its note dialog, without the row:
+ * for a layout that places the label and the evidence icons itself. */
+export function EditableTextControl({
   label,
   value,
   evidence,
@@ -170,6 +177,10 @@ export function EditableTextRow({
   isSaving,
   disabled,
   link,
+  trailing,
+  caption,
+  inputClassName = '',
+  grow,
 }: {
   label: string
   value: string
@@ -180,6 +191,14 @@ export function EditableTextRow({
   /** Where the value points outside the app, as an icon after the input: a
    * PMID to its PubMed page. Shown only while the saved value is non-empty. */
   link?: { href: string; label: string }
+  /** A row-end control of the value's own, drawn between the input and the
+   * evidence icons, for a row that draws its own link. */
+  trailing?: ReactNode
+  /** A line under the input: what the value is to be checked against. */
+  caption?: ReactNode
+  inputClassName?: string
+  /** Take the row's spare width instead of the input's default. */
+  grow?: boolean
 }) {
   const [draft, setDraft] = useDraft(value, String)
   const pending = usePendingEdit<string>(onSave)
@@ -190,17 +209,22 @@ export function EditableTextRow({
   }
 
   return (
-    <FieldRow label={label} evidence={evidence}>
-      <Input
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur()
-        }}
-        disabled={disabled}
-        className="h-7 text-xs"
-      />
+    <>
+      <div className={`flex min-w-0 flex-col items-end gap-0.5 ${grow ? 'flex-1' : ''}`}>
+        <Input
+          aria-label={label}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          disabled={disabled}
+          className={`h-7 text-xs ${inputClassName}`}
+        />
+        {caption}
+      </div>
+      {trailing}
       {link && value && (
         <Hint label={link.label}>
           <a href={link.href} target="_blank" rel="noreferrer" className={TRIGGER_CLASSNAME}>
@@ -223,6 +247,15 @@ export function EditableTextRow({
         beforeValue={value}
         afterValue={pending.pendingValue ?? ''}
       />
+    </>
+  )
+}
+
+/** A text value with a forced human-edit note, as a detail row. */
+export function EditableTextRow(props: Parameters<typeof EditableTextControl>[0]) {
+  return (
+    <FieldRow label={props.label} evidence={props.evidence}>
+      <EditableTextControl {...props} />
     </FieldRow>
   )
 }
@@ -374,40 +407,6 @@ export function EditableAgeRow({
 /** Text field that saves directly on blur, with no human-edit-note dialog --
  * for fields with no note capability on the backend (e.g. harmonized variant
  * fields, which carry one shared reasoning block and no per-field note). */
-export function SimpleTextRow({
-  label,
-  value,
-  evidence,
-  onSave,
-  caption,
-}: {
-  label: string
-  value: string
-  evidence?: EvidenceLike | null
-  onSave: (value: string) => void
-  caption?: ReactNode
-}) {
-  const [draft, setDraft] = useDraft(value, String)
-  return (
-    <FieldRow label={label} evidence={evidence}>
-      <div className="flex flex-col items-end gap-0.5">
-        <Input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            if (draft !== value) onSave(draft)
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }}
-          className="h-7 text-xs"
-        />
-        {caption}
-      </div>
-    </FieldRow>
-  )
-}
-
 /** A capped multi-select with no note dialog -- for fields with no note
  * capability on the backend (e.g. Paper Types, which has no evidence column
  * or `*_human_edit_note` field, matching Streamlit's plain `st.pills`). Saves
@@ -497,16 +496,23 @@ export function ReadOnlyRow({
   value,
   evidence,
   noEvidence,
+  wrap,
 }: {
   label: string
   value: ReactNode
   evidence?: EvidenceLike | null
   /** The value is looked up, not extracted: no evidence icons at all. */
   noEvidence?: boolean
+  /** Show the whole value on as many lines as it takes, instead of cutting
+   * it to one short line: for identifiers, which are read to the last
+   * character. */
+  wrap?: boolean
 }) {
   return (
     <FieldRow label={label} evidence={evidence} noEvidence={noEvidence}>
-      <span className="text-sm text-right truncate max-w-64">{value}</span>
+      <span className={wrap ? 'text-sm text-right min-w-0 wrap-anywhere' : 'text-sm text-right truncate max-w-64'}>
+        {value}
+      </span>
     </FieldRow>
   )
 }
