@@ -23,6 +23,11 @@ So:
    position one base off); a deterministic check decides.
 3. **Variant identity is the exception.** A coordinate is written only when
    code has verified it; a wrong one pulls in another variant's data.
+4. **The tool follows the curators' conventions.** Where the tool and the
+   curators record the same fact differently, the convention is confirmed
+   with the curators and then implemented in the tool (§8). A curator
+   error, or a convention that contradicts the SOP, is raised with them
+   instead.
 
 ## Order of work
 
@@ -38,15 +43,13 @@ So:
 | 7 | Weeks and gestational ages (§4) | Proposed | Migration |
 | 8 | Missing REVEL and AlphaMissense (§7) | Trace | ? |
 | 9 | Pedigree-symbol phenotypes, small one-offs (§7) | Low priority | Small |
+| 10 | Align with curator conventions: PCR, SpliceAI window (§8) | Agreed in principle; confirm each with curators | Small to medium |
 
 Do 0 first: without it nothing below can be measured. Items 2, 5 and the
 de novo rule edit one prompt (occurrences) and should ship and be tested
 together; re-running occurrences drops curator sign-off on those papers.
 
 **Open decisions**
-- SpliceAI window: 50 bp, or the curators' 500 bp (§3).
-- PCR: list it whenever amplification is named, as curators do, or keep it
-  folded into sequencing (§5).
 - A stated segregation count ("all seven affected relatives tested"):
   accept with a flag, or keep requiring named individuals (§6).
 - Whether individuals need a sign-off stamp once more of their fields are
@@ -192,8 +195,9 @@ CANT1 0.36, DNAAF6 0.24, DGKE 0.14; three cross 0.2.
 
 - First check whether VEP returns a true zero or the parser misreads it.
 - Then: Lookup for insertions and deletions, VEP for single-base changes.
-- Window (decision): curators use 500 bp. Matching clears 12 rows, none
-  crossing 0.2, and needs the Lookup for every variant: self-host
+- Window: curators use 500 bp, the tool 50. Under the conventions rule (§8)
+  the tool moves to 500 once the curators confirm it. That clears 12 rows,
+  none crossing 0.2, and needs the Lookup for every variant: self-host
   `weisburd/spliceai-38` or accept the public rate limit.
 
 ## 4. Weeks and gestational ages (Proposed)
@@ -222,8 +226,10 @@ method 37, same set 12.
 - **Change:** mapping in this individual's family is one of the two
   methods, ahead of a confirmation step. First find out why the existing
   wording is not followed, and whether any family's points change.
-- **PCR (decision):** about 10 rows are curators writing PCR for
-  amplify-then-sequence. No effect on points.
+- **PCR:** about 10 rows are curators writing PCR for amplify-then-sequence,
+  which the tool's prompt folds into sequencing. Under the conventions rule
+  (§8) the tool lists PCR as the curators do, once they confirm that is the
+  intent. No effect on points.
 - Score this field as set overlap, not "first method".
 
 ## 6. Segregation counts in large pedigrees (Open)
@@ -264,12 +270,45 @@ figure count alone; Both or Neither would be fairer.
 - **Proband labelling, CLCN5:** a family left with no proband; the
   "previously reported" rule applied to a mutation new in this paper.
 
-## 8. For the curators
+## 8. Curator conventions (Agreed in principle)
 
-Systematic sheet errors to feed back: gnomAD entered as one population's
-frequency, not the maximum (6); functional data (10); a LOD calculated where
-the paper publishes one; de novo recorded inconsistently; segregations
-counted from the drawing.
+**Rule.** The tool should record things the way the curators do. For each
+difference below: confirm the convention with the curators, then implement
+it in the tool. The table separates conventions from errors, because only
+the first should be copied.
+
+**Conventions: align the tool**
+
+| Field | Curators | Tool today | Change |
+|---|---|---|---|
+| Testing method | PCR listed when a region is amplified and then sequenced (about 10 rows) | PCR only when the product itself reads the result | List PCR as curators do (§5) |
+| Testing method | The mapping step that found the locus is recorded | Often only the sequencing | Mapping is one of the two methods (§5) |
+| SpliceAI | 500 bp window | 50 bp | Move to 500 (§3) |
+| De novo | "No" for a homozygous variant or one shared with relatives | Unknown unless parents were tested | Record inherited, flagged (§1) |
+| Onset age | Age of the first reported feature | Empty unless the paper says "onset" | Fill, flagged (§1) |
+
+**To confirm before aligning** (may be a convention, may be a slip)
+
+- Which method goes in "Testing method 1" and which in "2".
+- Exon and intron numbers written against the exon count ("intron 6/11").
+- Age entered as diagnosis where the paper describes onset (COL5A1).
+
+**Not to copy: raise with the curators**
+
+- gnomAD entered as one population's frequency, not the maximum (6 rows).
+- Functional data marked No where the paper tests the variant, or Yes where
+  it tested others (10 rows).
+- A LOD calculated where the paper publishes one.
+- Segregations counted from affected symbols in the drawing, and LOD as 0.3
+  x the affected count including the proband. This contradicts the SOP's
+  rule that only genotyped members count (§6), so it needs the curators'
+  view before either side changes.
+- De novo recorded inconsistently: Unknown where the paper names the
+  carrier parent, "no" with no relative tested and no family evidence.
+
+**How.** One short conventions list, agreed with the curators and kept in
+the repo, that the prompts are written against. It is also the basis for
+the corrected answer key (§9).
 
 ## 9. The evaluation (do first)
 
