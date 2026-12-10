@@ -4,6 +4,19 @@ variable "github_repository" {
   default     = "clingen-data-model/cur-ai-ss"
 }
 
+# The repository's and its owner's numeric ids (`gh api repos/<owner>/<repo>
+# --jq '.id, .owner.id'`): unlike the name, a fork or a later repository
+# reusing the name cannot have them.
+variable "github_repository_id" {
+  type    = string
+  default = "1040694515"
+}
+
+variable "github_repository_owner_id" {
+  type    = string
+  default = "10947343"
+}
+
 variable "max_instances" {
   type        = number
   description = <<-EOT
