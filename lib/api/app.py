@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import secrets
 import shutil
 import smtplib
@@ -33,13 +34,16 @@ from sqlalchemy import delete, func, select, union, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
-from starlette.middleware.base import RequestResponseEndpoint
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
 from lib.api.auth import (
+    clear_auth_cookie,
     get_current_admin,
     get_current_user,
     get_current_user_optional,
+    require_requested_with,
+    set_auth_cookie,
 )
 from lib.api.db import get_session, session_scope
 from lib.api.direct_edits import CuratorWords, apply_edits, curator_note, propose
@@ -171,7 +175,6 @@ from lib.models import (
     SpliceAI,
     TaskDB,
     TaskTypeCounts,
-    TokenResp,
     UserAdminResp,
     UserCreateRequest,
     UserDB,
@@ -317,30 +320,17 @@ def warm_in_background() -> None:
 
 app = FastAPI(title='PDF Extracting Jobs API', lifespan=lifespan)
 
-# Static files: the paper files and avatars that a browser loads directly
-# (<img src>, the PDF viewer), which cannot carry a bearer token, so these two
-# mounts are unauthenticated. Only these two folders are mounted, never
-# CAA_ROOT itself: that also holds the SQLite database, its backups and the
-# logs, which a mount of the whole root served to anyone who asked until
-# 2026-12-10. The URL paths stay {CAA_ROOT}/documents/... and
-# {CAA_ROOT}/avatars/..., which is what pdf_url, thumbnail_url, the figure
-# image URLs and avatar_url hand out. check_dir=False: a fresh install has
-# neither folder until the first upload.
-app.mount(
-    f'{env.CAA_ROOT}/documents',
-    StaticFiles(directory=Path(env.CAA_ROOT) / 'documents', check_dir=False),
-    name='documents',
-)
-app.mount(
-    f'{env.CAA_ROOT}/avatars',
-    StaticFiles(directory=avatars_dir(), check_dir=False),
-    name='avatars',
-)
+# Paper files and avatars are served by the routes under "Files" below, which
+# require a signed-in user. Nothing under CAA_ROOT is mounted: it also holds
+# the SQLite database, its backups and the logs, which a mount of the whole
+# root served to anyone until 2026-12-10.
 # Parse CORS origins from env (comma-separated)
 _cors_origins = [
     origin.strip() for origin in env.CORS_ALLOWED_ORIGINS.split(',') if origin.strip()
 ]
 
+# Before CORS, so CORS wraps it and a refusal still carries CORS headers.
+app.add_middleware(BaseHTTPMiddleware, dispatch=require_requested_with)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -350,17 +340,6 @@ app.add_middleware(
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # Compress responses > 1KB
 app.middleware('http')(make_log_request_middleware(logger))  # Logging middleware
-
-
-@app.middleware('http')
-async def add_cache_headers(
-    request: Request, call_next: RequestResponseEndpoint
-) -> Response:
-    response = await call_next(request)
-    # Add 24-hour cache headers for static files (thumbnails, PDFs, etc.)
-    if request.url.path.startswith(env.CAA_ROOT):
-        response.headers['Cache-Control'] = 'public, max-age=86400'  # 24 hours
-    return response
 
 
 @app.get('/status', tags=['health'])
@@ -396,8 +375,13 @@ def register_user(
     return user
 
 
-@app.post('/auth/login', response_model=TokenResp, tags=['auth'])
-def login(request: LoginRequest, session: Session = Depends(get_session)) -> Any:
+@app.post('/auth/login', response_model=UserResp, tags=['auth'])
+def login(
+    request: LoginRequest,
+    http_request: Request,
+    response: Response,
+    session: Session = Depends(get_session),
+) -> Any:
     user = session.query(UserDB).filter(UserDB.email == request.email).one_or_none()
     if (
         user is None
@@ -410,12 +394,69 @@ def login(request: LoginRequest, session: Session = Depends(get_session)) -> Any
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Incorrect email or password',
         )
-    return TokenResp(access_token=create_access_token(user.id))
+    # The session lives only in the HttpOnly cookie; the body is the user, so
+    # no script on the page ever holds the token.
+    set_auth_cookie(response, http_request, create_access_token(user.id))
+    return user
 
 
 @app.get('/auth/me', response_model=UserResp, tags=['auth'])
 def get_me(current_user: UserDB = Depends(get_current_user)) -> Any:
     return current_user
+
+
+@app.post('/auth/logout', status_code=status.HTTP_204_NO_CONTENT, tags=['auth'])
+def logout(response: Response) -> None:
+    """Clear the session cookie. Public: signing out after a 401 has no valid
+    session to show, and clearing a cookie gives nothing away."""
+    clear_auth_cookie(response)
+
+
+# --- Files ------------------------------------------------------------------
+#
+# Paper files (PDFs, thumbnails, figure and table images) and avatars, at the
+# paths pdf_url, thumbnail_url, the figure image URLs and avatar_url hand out:
+# {CAA_ROOT}/documents/... and {CAA_ROOT}/avatars/.... A browser loads them as
+# an <img src> or through the PDF viewer, which send the session cookie like
+# every other request. StaticFiles still does the serving: byte ranges
+# (the PDF viewer reads in pieces), ETags, and refusing paths that leave the
+# folder. check_dir=False: a fresh install has neither folder until an upload.
+_document_files = StaticFiles(
+    directory=Path(env.CAA_ROOT) / 'documents', check_dir=False
+)
+_avatar_files = StaticFiles(directory=avatars_dir(), check_dir=False)
+
+
+async def _serve_file(files: StaticFiles, path: str, request: Request) -> Response:
+    relative = os.path.normpath(os.path.join(*path.split('/')))
+    response = await files.get_response(relative, request.scope)
+    if response.status_code in (200, 206):
+        # 24 hours; private, since a shared cache must not keep a file that
+        # needs a signed-in user. Avatar URLs carry a ?v= cache-buster.
+        response.headers['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
+@app.api_route(
+    f'{env.CAA_ROOT}/documents/{{path:path}}',
+    methods=['GET', 'HEAD'],
+    include_in_schema=False,
+)
+async def get_document_file(
+    path: str, request: Request, _: UserDB = Depends(get_current_user)
+) -> Response:
+    return await _serve_file(_document_files, path, request)
+
+
+@app.api_route(
+    f'{env.CAA_ROOT}/avatars/{{path:path}}',
+    methods=['GET', 'HEAD'],
+    include_in_schema=False,
+)
+async def get_avatar_file(
+    path: str, request: Request, _: UserDB = Depends(get_current_user)
+) -> Response:
+    return await _serve_file(_avatar_files, path, request)
 
 
 @app.patch('/auth/me', response_model=UserResp, tags=['auth'])
@@ -803,17 +844,17 @@ def activate_user_account(
 
 
 @app.get('/users/{user_id}/avatar')
-def get_user_avatar(user_id: int) -> FileResponse:
-    """Serve any user's avatar image, unauthenticated.
+def get_user_avatar(
+    user_id: int, _: UserDB = Depends(get_current_user)
+) -> FileResponse:
+    """Serve any user's avatar image to a signed-in user.
 
     Backs UserSummaryResp.avatar_url, which every avatar rendered for someone
     other than the signed-in user resolves through (collaborators, the
     worked-on-by filter, the review-assignee picker) -- unlike UserResp's,
-    which points straight at the static-mounted file since only the caller's
-    own avatar needs no path of its own. An <img src> cannot carry a bearer
-    token, so this has to be reachable without one, same as the static mount.
+    which points at the avatar file route.
 
-    Cached for 24 hours like the static mount's files: the URL carries
+    Cached privately for 24 hours like the other files: the URL carries
     avatar_updated_at as a cache-busting query parameter, so a fresh upload
     is a new URL rather than stale content served from cache.
     """
@@ -823,7 +864,7 @@ def get_user_avatar(user_id: int) -> FileResponse:
     return FileResponse(
         path,
         media_type='image/png',
-        headers={'Cache-Control': 'public, max-age=86400'},
+        headers={'Cache-Control': 'private, max-age=86400'},
     )
 
 

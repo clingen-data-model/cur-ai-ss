@@ -18,7 +18,7 @@ import { DEFAULT_EXTRACTION_TAB, isExtractionTab, type ExtractionTab } from '@/l
 import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { API_BASE_URL, getAccessToken } from '@/lib/api'
+import { API_BASE_URL } from '@/lib/api'
 import { UnassociatedPatientsTab } from '@/components/UnassociatedPatientsTab'
 import { UnassociatedVariantsTab } from '@/components/UnassociatedVariantsTab'
 import { PipelineGate } from '@/components/PipelineGate'
@@ -125,14 +125,8 @@ export function ExtractionPage() {
   const handleExportPptx = async () => {
     setIsExporting(true)
     try {
-      const token = getAccessToken()
-      const headers: HeadersInit = {}
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`
-      }
-
       const response = await fetch(`${API_BASE_URL}/papers/${paperId}/curation-export`, {
-        headers,
+        credentials: 'include',
       })
       if (!response.ok) throw new Error(`Failed to export PPTX: ${response.status}`)
       const blob = await response.blob()

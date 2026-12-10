@@ -24,37 +24,37 @@ function PaperChatBubble() {
   return <ChatBubble paperId={Number(paperId)} />
 }
 
-/* Gate every route behind a token. Reads happen to be open on the API, but the
- * app is only useful signed in and every mutation would 401, so redirect rather
- * than render a half-working page.
+/* Gate every route behind a session: the API answers nothing else signed out,
+ * so redirect rather than render a page of failed requests.
  */
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { token, isLoading } = useAuth()
+  const { signedIn, isLoading } = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const onLoginPage = pathname === '/login'
   // Every step's name for curators (taskLabel), wanted before anything that
   // shows a step renders. One small request, cached for the session.
-  const taskTypes = useTaskTypes(token !== null && !onLoginPage)
+  const taskTypes = useTaskTypes(signedIn && !onLoginPage)
   if (taskTypes.data) registerTaskLabels(taskTypes.data)
 
   useEffect(() => {
-    if (!token && !onLoginPage) navigate({ to: '/login' })
-    if (token && onLoginPage) navigate({ to: '/' })
-  }, [token, onLoginPage, navigate])
+    if (isLoading) return
+    if (!signedIn && !onLoginPage) navigate({ to: '/login' })
+    if (signedIn && onLoginPage) navigate({ to: '/' })
+  }, [signedIn, isLoading, onLoginPage, navigate])
 
   if (onLoginPage) return <>{children}</>
-  if (!token) return null
-  // Hold the first paint until /auth/me resolves, so children never flash with a
-  // token that turns out to be expired, and until the step names are in. A
+  // Hold the first paint until /auth/me resolves, so children never flash for a
+  // session that turns out to be expired, and until the step names are in. A
   // failed /task-types renders anyway: taskLabel falls back to the values.
-  if (isLoading || taskTypes.isPending) {
+  if (isLoading || (signedIn && taskTypes.isPending)) {
     return (
       <div className="flex justify-center py-16">
         <Spinner />
       </div>
     )
   }
+  if (!signedIn) return null
   return <>{children}</>
 }
 
@@ -89,12 +89,12 @@ function FooterLinks() {
 }
 
 function Layout() {
-  const { token } = useAuth()
+  const { signedIn } = useAuth()
   // The re-run dialogs read these (what each task is for, what it triggers).
   // Fetched once when the app loads, signed in, rather than when the first
   // dialog opens, where the request made its contents pop in. Fixed for the
   // life of a deploy, so the cache keeps it.
-  useTaskTypes(token !== null)
+  useTaskTypes(signedIn)
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -116,8 +116,8 @@ function Layout() {
             />
           </Link>
           <nav className="flex items-center gap-4">
-            {token && <ActivityIndicator />}
-            {token && <UserMenu />}
+            {signedIn && <ActivityIndicator />}
+            {signedIn && <UserMenu />}
           </nav>
         </div>
       </header>

@@ -112,7 +112,6 @@ from lib.models.user import (
     ChangePasswordRequest,
     LoginRequest,
     PaperGrantRequest,
-    TokenResp,
     UserAdminResp,
     UserCreateRequest,
     UserDB,

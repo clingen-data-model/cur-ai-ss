@@ -8,24 +8,27 @@ does, and makes every exemption something a reviewer has to agree to in writing.
 
 from pathlib import Path
 
+import pytest
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Mount
 
+from lib.api import app as app_module
 from lib.api.app import app
+from lib.api.auth import AUTH_COOKIE
+from lib.core.security import create_access_token, hash_password
+from lib.models import UserDB
 
 # Public by necessity, not by oversight:
 #   login / register     -- you cannot hold a token before you have an account
 #   status               -- health check, polled by infrastructure with no identity
-#   users/{id}/avatar     -- rendered by <img src>, which cannot carry a bearer
-#                            token; same reasoning as the CAA_ROOT static mount,
-#                            which serves the signed-in user's own avatar file
-#                            the same way and is unauthenticated for the same reason
+#   auth/logout          -- clears the session cookie; signing out after a 401
+#                            has no valid session to show
 PUBLIC_ROUTES = {
     ('POST', '/auth/login'),
+    ('POST', '/auth/logout'),
     ('POST', '/auth/register'),
     ('GET', '/status'),
-    ('GET', '/users/{user_id}/avatar'),
 }
 
 
@@ -114,49 +117,121 @@ def test_public_routes_stay_reachable_without_a_token(unauth_client):
 
 
 # ---------------------------------------------------------------------------
-# Static mounts: only the folders a browser loads directly
+# Files under CAA_ROOT: only paper files and avatars, only to a signed-in user
 # ---------------------------------------------------------------------------
 
 
-def _static_mounts() -> dict[str, Path]:
-    return {
-        route.path: Path(route.app.directory)
+def test_nothing_is_mounted_as_static_files():
+    """CAA_ROOT also holds the SQLite database, its backups and the logs. A
+    static mount of the root served them to anyone until 2026-12-10, and a
+    mount takes no dependencies, so files are served by routes instead."""
+    mounted = [
+        route.path
         for route in app.routes
         if isinstance(route, Mount) and isinstance(route.app, StaticFiles)
+    ]
+    assert mounted == []
+
+
+@pytest.fixture
+def files_root():
+    """The CAA_ROOT the file routes were built with at import, with one PDF in
+    documents/, one avatar, and a stand-in database in sqllite/."""
+    root = Path(app_module._document_files.directory).parent
+    written = {
+        root / 'documents' / 'file-auth-probe' / 'raw.pdf': b'%PDF-1.4 probe',
+        root / 'avatars' / 'file-auth-probe.png': b'png probe',
+        root / 'sqllite' / 'file-auth-probe.db': b'secret',
     }
-
-
-def test_static_mounts_are_documents_and_avatars_only():
-    """CAA_ROOT also holds the SQLite database, its backups and the logs, so
-    mounting the root itself serves them to anyone. That was the case until
-    2026-12-10; an unauthenticated mount needs a reviewer to agree here."""
-    mounts = _static_mounts()
-    roots = {directory.parent for directory in mounts.values()}
-    assert len(roots) == 1
-    root = roots.pop()
-    assert mounts == {
-        f'{root}/documents': root / 'documents',
-        f'{root}/avatars': root / 'avatars',
-    }
-
-
-def test_database_under_caa_root_is_not_served(unauth_client):
-    mounts = _static_mounts()
-    root = next(iter(mounts.values())).parent
-    database = root / 'sqllite' / 'static-mount-probe.db'
-    document = root / 'documents' / 'static-mount-probe' / 'raw.pdf'
-    for path, content in ((database, b'secret'), (document, b'%PDF-1.4')):
+    for path, content in written.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    try:
-        assert (
-            unauth_client.get(f'{root}/sqllite/static-mount-probe.db').status_code
-            == 404
-        )
-        response = unauth_client.get(f'{root}/documents/static-mount-probe/raw.pdf')
-        assert response.status_code == 200
-        assert response.content == b'%PDF-1.4'
-    finally:
-        database.unlink()
-        document.unlink()
-        document.parent.rmdir()
+    yield root
+    for path in written:
+        path.unlink()
+    (root / 'documents' / 'file-auth-probe').rmdir()
+
+
+@pytest.fixture
+def signed_in_user(db_session):
+    user = UserDB(
+        email='files@example.com',
+        hashed_password=hash_password('a long password'),
+        first_name='File',
+        last_name='Reader',
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.flush()
+    return user
+
+
+def _paths(root):
+    return {
+        'pdf': f'{root}/documents/file-auth-probe/raw.pdf',
+        'avatar': f'{root}/avatars/file-auth-probe.png',
+        'database': f'{root}/sqllite/file-auth-probe.db',
+    }
+
+
+def test_files_need_a_signed_in_user(unauth_client, files_root):
+    paths = _paths(files_root)
+    assert unauth_client.get(paths['pdf']).status_code == 401
+    assert unauth_client.get(paths['avatar']).status_code == 401
+    assert unauth_client.get('/users/1/avatar').status_code == 401
+    assert unauth_client.get(paths['database']).status_code == 404
+
+
+def test_login_sets_a_cookie_that_opens_files(
+    unauth_client, files_root, signed_in_user
+):
+    response = unauth_client.post(
+        '/auth/login',
+        json={'email': 'files@example.com', 'password': 'a long password'},
+    )
+    assert response.status_code == 200
+    cookie = response.headers['set-cookie']
+    assert cookie.startswith(f'{AUTH_COOKIE}=')
+    assert 'HttpOnly' in cookie and 'SameSite=lax' in cookie and 'Path=/' in cookie
+    assert 'Secure' not in cookie  # plain HTTP here; behind nginx it is Secure
+
+    paths = _paths(files_root)
+    pdf = unauth_client.get(paths['pdf'])
+    assert pdf.status_code == 200
+    assert pdf.content == b'%PDF-1.4 probe'
+    assert pdf.headers['cache-control'] == 'private, max-age=86400'
+    assert unauth_client.get(paths['avatar']).status_code == 200
+    # The PDF viewer reads in byte ranges.
+    part = unauth_client.get(paths['pdf'], headers={'Range': 'bytes=0-3'})
+    assert part.status_code == 206 and part.content == b'%PDF'
+    # Leaving the folder is refused even when signed in.
+    assert unauth_client.get(paths['database']).status_code == 404
+    escape = f'{files_root}/documents/..%2Fsqllite/file-auth-probe.db'
+    assert unauth_client.get(escape).status_code == 404
+
+
+def test_cookie_is_secure_behind_https(unauth_client, signed_in_user):
+    response = unauth_client.post(
+        '/auth/login',
+        json={'email': 'files@example.com', 'password': 'a long password'},
+        headers={'X-Forwarded-Proto': 'https'},
+    )
+    assert 'Secure' in response.headers['set-cookie']
+
+
+def test_logout_clears_the_cookie(unauth_client, files_root, signed_in_user):
+    unauth_client.post(
+        '/auth/login',
+        json={'email': 'files@example.com', 'password': 'a long password'},
+    )
+    assert unauth_client.post('/auth/logout').status_code == 204
+    assert unauth_client.get(_paths(files_root)['pdf']).status_code == 401
+
+
+def test_cookie_of_a_deactivated_user_opens_nothing(
+    unauth_client, files_root, signed_in_user, db_session
+):
+    unauth_client.cookies.set(AUTH_COOKIE, create_access_token(signed_in_user.id))
+    signed_in_user.is_active = False
+    db_session.flush()
+    assert unauth_client.get(_paths(files_root)['pdf']).status_code == 401

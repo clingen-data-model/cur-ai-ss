@@ -28,7 +28,8 @@ def unauth_client(db_session):
     original_lifespan = app.router.lifespan_context
     app.router.lifespan_context = _noop_lifespan
     app.dependency_overrides[get_session] = override_get_session
-    with TestClient(app) as client:
+    # The SPA sends X-Requested-With on every request (lib/api/auth.py).
+    with TestClient(app, headers={'X-Requested-With': 'XMLHttpRequest'}) as client:
         yield client
     app.dependency_overrides.clear()
     app.router.lifespan_context = original_lifespan
@@ -65,7 +66,8 @@ def client(db_session, test_user):
     # Authenticated endpoints resolve to a fixed test user so existing tests do
     # not need to manage tokens; updated_by_user_id is recorded as this user.
     app.dependency_overrides[get_current_user] = lambda: test_user
-    with TestClient(app) as client:
+    # The SPA sends X-Requested-With on every request (lib/api/auth.py).
+    with TestClient(app, headers={'X-Requested-With': 'XMLHttpRequest'}) as client:
         yield client
     app.dependency_overrides.clear()
     app.router.lifespan_context = original_lifespan
