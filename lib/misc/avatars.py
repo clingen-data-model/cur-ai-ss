@@ -1,7 +1,7 @@
 """Avatar image storage on the VM disk.
 
 Avatars live under ``{CAA_ROOT}/avatars/`` beside ``documents/``, and are
-served by the same ``StaticFiles`` mount that already serves PDF thumbnails. That
+served by a ``StaticFiles`` mount of that folder alone (``lib/api/app.py``). That
 mount is unauthenticated, which is a requirement rather than an oversight here:
 an ``<img src>`` cannot carry an Authorization header, so anything a browser
 renders directly has to be reachable without one.
