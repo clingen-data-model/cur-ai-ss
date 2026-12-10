@@ -75,6 +75,7 @@ from lib.core.security import (
 from lib.misc.avatars import (
     InvalidAvatarError,
     avatar_path,
+    avatars_dir,
     delete_avatar,
     store_avatar,
 )
@@ -316,11 +317,24 @@ def warm_in_background() -> None:
 
 app = FastAPI(title='PDF Extracting Jobs API', lifespan=lifespan)
 
-# Static File Handling
+# Static files: the paper files and avatars that a browser loads directly
+# (<img src>, the PDF viewer), which cannot carry a bearer token, so these two
+# mounts are unauthenticated. Only these two folders are mounted, never
+# CAA_ROOT itself: that also holds the SQLite database, its backups and the
+# logs, which a mount of the whole root served to anyone who asked until
+# 2026-12-10. The URL paths stay {CAA_ROOT}/documents/... and
+# {CAA_ROOT}/avatars/..., which is what pdf_url, thumbnail_url, the figure
+# image URLs and avatar_url hand out. check_dir=False: a fresh install has
+# neither folder until the first upload.
 app.mount(
-    env.CAA_ROOT,  # URL path
-    StaticFiles(directory=env.CAA_ROOT, html=False),
-    name='caa',
+    f'{env.CAA_ROOT}/documents',
+    StaticFiles(directory=Path(env.CAA_ROOT) / 'documents', check_dir=False),
+    name='documents',
+)
+app.mount(
+    f'{env.CAA_ROOT}/avatars',
+    StaticFiles(directory=avatars_dir(), check_dir=False),
+    name='avatars',
 )
 # Parse CORS origins from env (comma-separated)
 _cors_origins = [

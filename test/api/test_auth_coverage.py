@@ -6,7 +6,11 @@ once -- they were each added, individually, without the dependency. Adding it to
 does, and makes every exemption something a reviewer has to agree to in writing.
 """
 
+from pathlib import Path
+
 from fastapi.routing import APIRoute
+from fastapi.staticfiles import StaticFiles
+from starlette.routing import Mount
 
 from lib.api.app import app
 
@@ -107,3 +111,52 @@ def test_public_routes_stay_reachable_without_a_token(unauth_client):
     )
 
     assert unauth_client.get('/status').status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Static mounts: only the folders a browser loads directly
+# ---------------------------------------------------------------------------
+
+
+def _static_mounts() -> dict[str, Path]:
+    return {
+        route.path: Path(route.app.directory)
+        for route in app.routes
+        if isinstance(route, Mount) and isinstance(route.app, StaticFiles)
+    }
+
+
+def test_static_mounts_are_documents_and_avatars_only():
+    """CAA_ROOT also holds the SQLite database, its backups and the logs, so
+    mounting the root itself serves them to anyone. That was the case until
+    2026-12-10; an unauthenticated mount needs a reviewer to agree here."""
+    mounts = _static_mounts()
+    roots = {directory.parent for directory in mounts.values()}
+    assert len(roots) == 1
+    root = roots.pop()
+    assert mounts == {
+        f'{root}/documents': root / 'documents',
+        f'{root}/avatars': root / 'avatars',
+    }
+
+
+def test_database_under_caa_root_is_not_served(unauth_client):
+    mounts = _static_mounts()
+    root = next(iter(mounts.values())).parent
+    database = root / 'sqllite' / 'static-mount-probe.db'
+    document = root / 'documents' / 'static-mount-probe' / 'raw.pdf'
+    for path, content in ((database, b'secret'), (document, b'%PDF-1.4')):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    try:
+        assert (
+            unauth_client.get(f'{root}/sqllite/static-mount-probe.db').status_code
+            == 404
+        )
+        response = unauth_client.get(f'{root}/documents/static-mount-probe/raw.pdf')
+        assert response.status_code == 200
+        assert response.content == b'%PDF-1.4'
+    finally:
+        database.unlink()
+        document.unlink()
+        document.parent.rmdir()
