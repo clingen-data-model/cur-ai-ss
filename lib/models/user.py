@@ -205,8 +205,3 @@ class LoginRequest(BaseModel):
     @classmethod
     def normalize_email(cls, v: str) -> str:
         return v.strip().lower()
-
-
-class TokenResp(BaseModel):
-    access_token: str
-    token_type: str = 'bearer'

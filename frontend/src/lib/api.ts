@@ -9,16 +9,17 @@ import { client } from '@/api/generated/client.gen'
  */
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-const TOKEN_KEY = 'caa.access_token'
+/* The session is an HttpOnly cookie the API sets at /auth/login and clears at
+ * /auth/logout (lib/api/auth.py). Scripts cannot read it and nothing here handles it:
+ * every request just has to let the browser send it, and every request that can change
+ * something has to carry X-Requested-With, which the API requires as its check against
+ * cross-site request forgery.
+ */
+export const REQUESTED_WITH = { 'X-Requested-With': 'XMLHttpRequest' } as const
 
-export function getAccessToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY)
-}
-
-export function setAccessToken(token: string | null): void {
-  if (token) localStorage.setItem(TOKEN_KEY, token)
-  else localStorage.removeItem(TOKEN_KEY)
-}
+// Signed-in sessions used to keep a bearer token in localStorage. Drop any that is
+// left over, so no script-readable token outlives the switch to the cookie.
+localStorage.removeItem('caa.access_token')
 
 const unauthorizedHandlers = new Set<() => void>()
 
@@ -28,21 +29,21 @@ export function onUnauthorized(handler: () => void): () => void {
   return () => unauthorizedHandlers.delete(handler)
 }
 
-// Every endpoint except login, register and the health check is behind HTTPBearer.
-// Supplying `auth` lets the generated SDK attach the token to exactly those
-// operations that declare the security scheme, so this must be regenerated after
-// an endpoint's auth changes -- otherwise the client keeps omitting a header the
-// server has started requiring. Returning undefined simply omits it.
+// credentials: 'include' sends the session cookie. Behind nginx the API is same-origin
+// and the default would do; in local dev it is on its own port, where a cross-origin
+// request leaves the cookie out, and a cross-origin response's cookie is dropped,
+// without this.
 client.setConfig({
   baseUrl: API_BASE_URL,
   responseStyle: 'data',
   throwOnError: true,
-  auth: () => getAccessToken() ?? undefined,
+  credentials: 'include',
+  headers: REQUESTED_WITH,
 })
 
-// Tokens last ACCESS_TOKEN_EXPIRE_MINUTES (24h by default) and there is no refresh,
+// Sessions last ACCESS_TOKEN_EXPIRE_MINUTES (24h by default) and there is no refresh,
 // so a session will eventually start 401ing mid-use. Catch it centrally and let the
-// auth layer clear the token, rather than surfacing a confusing "save failed" toast.
+// auth layer sign out, rather than surfacing a confusing "save failed" toast.
 //
 // /auth/login is exempt: a 401 there means bad credentials, and the form reports it.
 client.interceptors.response.use((response, request) => {
@@ -59,12 +60,12 @@ client.interceptors.response.use((response, request) => {
  * This is the one call that needs XMLHttpRequest, whose `upload.onprogress` reports
  * bytes sent. Everything else should keep using the generated client.
  *
- * It deliberately mirrors what the SDK does for this operation (PUT /papers, bearer
- * auth, multipart with Content-Type left to the browser so it sets the boundary) and
- * re-fires the 401 handlers by hand, because the response interceptor above is
- * installed on the generated client and an XHR never passes through it. Without that
- * an expired token would fail an upload with a bare "Upload failed" instead of
- * clearing the session.
+ * It deliberately mirrors what the SDK does for this operation (PUT /papers, the
+ * session cookie and X-Requested-With, multipart with Content-Type left to the browser
+ * so it sets the boundary) and re-fires the 401 handlers by hand, because the response
+ * interceptor above is installed on the generated client and an XHR never passes
+ * through it. Without that an expired session would fail an upload with a bare
+ * "Upload failed" instead of signing out.
  */
 export interface UploadProgress {
   loaded: number
@@ -93,8 +94,8 @@ export function uploadPaper(
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', `${API_BASE_URL}/papers`)
 
-    const token = getAccessToken()
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.withCredentials = true
+    for (const [name, value] of Object.entries(REQUESTED_WITH)) xhr.setRequestHeader(name, value)
 
     xhr.upload.onprogress = (event) => {
       onProgress?.({

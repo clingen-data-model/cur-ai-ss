@@ -187,6 +187,12 @@ interface PageMeta {
 
 /** How far outside the view a page's canvas is still drawn, so scrolling
  * meets pages already painted. */
+// The PDF is served only to a signed-in user, by the session cookie (lib/api/auth.py).
+// pdf.js fetches without credentials across origins, which local dev is (the API on its
+// own port). Module-level so the object is stable: react-pdf reloads the document when
+// `options` changes identity.
+const PDF_OPTIONS = { withCredentials: true }
+
 const RENDER_MARGIN = '150% 0px'
 const PAGE_GAP_PX = 16
 
@@ -589,6 +595,7 @@ export function PdfViewer({ url, filename, annotations, onClose }: PdfViewerProp
       >
         <Document
           file={url}
+          options={PDF_OPTIONS}
           onLoadSuccess={onDocumentLoadSuccess}
           onLoadError={onDocumentLoadError}
           loading={

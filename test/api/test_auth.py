@@ -1,6 +1,5 @@
-import pytest
-
-from lib.core.security import hash_password
+from lib.api.auth import AUTH_COOKIE
+from lib.core.security import create_access_token, hash_password
 from lib.models import UserDB
 
 _REGISTER_PAYLOAD = {
@@ -28,14 +27,15 @@ def _seed_active_user(db_session, email: str = 'newuser@example.com') -> UserDB:
     return user
 
 
-def _register_and_login(unauth_client, db_session) -> str:
-    """Seed an active user with a known password and return a bearer token."""
+def _register_and_login(unauth_client, db_session) -> None:
+    """Seed an active user with a known password and sign in; the client keeps
+    the session cookie for the requests that follow."""
     _seed_active_user(db_session)
     resp = unauth_client.post(
         '/auth/login',
         json={'email': 'newuser@example.com', 'password': _KNOWN_PASSWORD},
     )
-    return resp.json()['access_token']
+    assert resp.status_code == 200
 
 
 def test_register_creates_inactive_user(unauth_client):
@@ -75,9 +75,12 @@ def test_active_user_can_login_and_access_me(unauth_client, db_session):
         json={'email': 'newuser@example.com', 'password': _KNOWN_PASSWORD},
     )
     assert resp.status_code == 200
-    token = resp.json()['access_token']
+    # The body is the user; the token travels only in the HttpOnly cookie.
+    assert resp.json()['email'] == 'newuser@example.com'
+    assert 'access_token' not in resp.json()
+    assert AUTH_COOKIE in unauth_client.cookies
 
-    resp = unauth_client.get('/auth/me', headers={'Authorization': f'Bearer {token}'})
+    resp = unauth_client.get('/auth/me')
     assert resp.status_code == 200
     assert resp.json()['email'] == 'newuser@example.com'
 
@@ -99,13 +102,11 @@ def test_login_wrong_password_unauthorized(unauth_client, db_session):
 
 
 def test_change_password_flow(unauth_client, db_session):
-    token = _register_and_login(unauth_client, db_session)
-    auth = {'Authorization': f'Bearer {token}'}
+    _register_and_login(unauth_client, db_session)
 
     resp = unauth_client.post(
         '/auth/change-password',
         json={'current_password': _KNOWN_PASSWORD, 'new_password': 'brand-new-pw'},
-        headers=auth,
     )
     assert resp.status_code == 200
 
@@ -123,21 +124,19 @@ def test_change_password_flow(unauth_client, db_session):
 
 
 def test_change_password_wrong_current_unauthorized(unauth_client, db_session):
-    token = _register_and_login(unauth_client, db_session)
+    _register_and_login(unauth_client, db_session)
     resp = unauth_client.post(
         '/auth/change-password',
         json={'current_password': 'not-it', 'new_password': 'brand-new-pw'},
-        headers={'Authorization': f'Bearer {token}'},
     )
     assert resp.status_code == 401
 
 
 def test_change_password_rejects_short_new(unauth_client, db_session):
-    token = _register_and_login(unauth_client, db_session)
+    _register_and_login(unauth_client, db_session)
     resp = unauth_client.post(
         '/auth/change-password',
         json={'current_password': _KNOWN_PASSWORD, 'new_password': 'short'},
-        headers={'Authorization': f'Bearer {token}'},
     )
     assert resp.status_code == 422
 
@@ -152,7 +151,38 @@ def test_change_password_requires_authentication(unauth_client):
 
 def test_me_requires_authentication(unauth_client):
     assert unauth_client.get('/auth/me').status_code == 401
-    bad = unauth_client.get(
-        '/auth/me', headers={'Authorization': 'Bearer not-a-real-token'}
+    unauth_client.cookies.set(AUTH_COOKIE, 'not-a-real-token')
+    assert unauth_client.get('/auth/me').status_code == 401
+
+
+def test_a_bearer_token_is_not_accepted(unauth_client, db_session):
+    """The session cookie is the only credential: a valid token sent any other
+    way opens nothing."""
+    user = _seed_active_user(db_session)
+    token = create_access_token(user.id)
+    resp = unauth_client.get('/auth/me', headers={'Authorization': f'Bearer {token}'})
+    assert resp.status_code == 401
+
+
+def test_a_change_without_x_requested_with_is_refused(unauth_client, db_session):
+    """Cross-site request forgery: a form on another site cannot set the header."""
+    _register_and_login(unauth_client, db_session)
+    resp = unauth_client.post(
+        '/auth/change-password',
+        json={'current_password': _KNOWN_PASSWORD, 'new_password': 'brand-new-pw'},
+        headers={'X-Requested-With': ''},
     )
-    assert bad.status_code == 401
+    assert resp.status_code == 200  # present, even empty, is enough
+    del unauth_client.headers['X-Requested-With']
+    resp = unauth_client.post(
+        '/auth/change-password',
+        json={'current_password': 'brand-new-pw', 'new_password': 'another-new-pw'},
+    )
+    assert resp.status_code == 403
+    assert unauth_client.get('/auth/me').status_code == 200  # reads need no header
+
+
+def test_logout_ends_the_session(unauth_client, db_session):
+    _register_and_login(unauth_client, db_session)
+    assert unauth_client.post('/auth/logout').status_code == 204
+    assert unauth_client.get('/auth/me').status_code == 401
