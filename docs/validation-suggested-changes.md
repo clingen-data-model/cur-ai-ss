@@ -60,307 +60,201 @@ together; re-running occurrences drops curator sign-off on those papers.
 
 ## 1. Fill the value, flagged (Proposed; de novo part Agreed)
 
-**Problem.** The tool leaves a field empty when the paper does not state the
-value in so many words, though its own basis names it.
+**Reason.** The tool leaves a field empty when the paper does not state the
+value in so many words, though its own basis names it. A keyword match over
+the 54 single-proband papers finds about 237 such onset ages, 180 death
+ages, 74 report ages, 65 diagnosis ages, 44 c. changes, 17 variant origins
+and 12 sexes. These are upper bounds, with many fair refusals among them;
+the adjudicated misses are two onset ages (FANCM, LZTR1).
 
-| Field | Left empty | Basis names a candidate | Example from the stored basis |
-|---|---|---|---|
-| Age at onset | 1,843 of 1,927 | ~237 | FANCM Case 12 (curator 26): "NMSC began from age 26 ... but the onset of the syndrome is not defined." |
-| Age at death | 1,875 | ~180 | "The implied age would be about 56-57." Most are a fair "deceased, no age". |
-| Age at report / diagnosis | 1,598 / 1,807 | ~74 / ~65 | "Muscle biopsy at about 1 year, but not called a diagnosis age." |
-| Variant c. change | 89 of 399 | ~44 | "'235G>A' without a 'c.' prefix, so it is not written as hgvs_c." |
-| Variant origin | 638 of 929 | ~17 | "Mother is wild-type, so the paternal origin is only implied." |
-| Sex | 131 | ~12 | "Menorrhagia ... would imply female, but the rules do not allow inferring sex from symptoms." |
-
-Counts are a keyword match over the 54 single-proband papers: upper bounds,
-with many fair refusals among them. Country of origin is left out; its
-refusals are mostly right.
-
-**Change.**
+**Solution.**
 1. One shared rule in `CORE_EXTRACTION_SPEC`: if you can name the value for
-   this row, fill it and flag it inferred; leave a field empty only when you
-   cannot. With two candidates, the better one is filled and the flag names
-   the other.
-2. Soften the prompt lines that forbid a stated inference outright. List
-   them first; `docs/pipeline.md` records why some exist.
-3. Mark inferred values visibly in the tables and both review dialogs, and
-   make clearing one field as quick as accepting it.
+   this row, fill it and flag it inferred; with two candidates, fill the
+   better one and name the other in the flag.
+2. Soften the prompt lines that forbid a stated inference, after listing
+   them against `docs/pipeline.md`, which records why some exist.
+3. Mark inferred values in the tables and both review dialogs, and make
+   clearing one as quick as accepting it.
+4. Never fill a value the paper does not tie to this row. Inheritance
+   mechanism is excluded (see Decided against).
+5. Extracted variant fields are included; only harmonization's output waits
+   for a code check (§2, step 2 tells it which inputs are inferred).
 
-**Per field**, as examples under the rule: onset is the age of the earliest
-reported feature; death is an age plus a stated interval; sex from
-sex-specific clinical facts; a bare coding change written as c.
+Roll out one field at a time, onset age first, reading every newly filled
+value. Inferred values feed LOD and points before review, and sign-off
+covers only occurrences and HPO terms.
 
-**De novo (Agreed).** Curators answer "is it de novo?"; the tool answers
-"which parent?" and says Unknown when parents were untested. In 14
+**De novo (Agreed).**
+
+*Reason.* Curators answer "is it de novo?"; the tool answers "which
+parent?" and says Unknown when the parents were untested. In 14
 single-proband rows (plus three CLCN5 rows) the curator says not de novo and
-the tool says Unknown; the tool missed no actual de novo variant. Record
-`Inherited (parent not stated)`, flagged, when:
-- a relative who shares an ancestor carries the variant (MYH6, DSPP, NEFL,
-  FLT4, NYX, IFT140);
-- the individual is homozygous, with or without consanguinity (FGF3,
-  LARGE1, HPCA, DGKE, CA2).
+the tool says Unknown. The tool missed no actual de novo variant.
 
-Three more rows are stated evidence the tool missed (ALX3, ANO10, OPTN).
-Check that this value reads as "not de novo" everywhere downstream.
+*Solution.* Record `Inherited (parent not stated)`, flagged, when a relative
+who shares an ancestor carries the variant (MYH6, DSPP, NEFL, FLT4, NYX,
+IFT140), or when the individual is homozygous, with or without consanguinity
+(FGF3, LARGE1, HPCA, DGKE, CA2). Check that this value reads as "not de
+novo" everywhere downstream. Three more rows are stated evidence the tool
+missed (ALX3, ANO10, OPTN); they need tracing, not this rule.
 
-**Limits.**
-- Never fill a value the paper does not tie to this row (ages "3, 9 and 13"
-  for three unnamed children; a family-wide onset range).
-- Inheritance mechanism is not included (see Decided against).
-- Extracted variant fields are included: a c. change read from a bare
-  "235G>A" or a build named in the methods goes in its field, flagged. A
-  second printed spelling of an identifier has no field today and gets one
-  (`other_identifiers`, §2). Only harmonization's output
-  waits for a code check (§2). Because harmonization resolves an extracted
-  identifier or coordinate directly, it must be told which of its inputs
-  are inferred; passing it the evidence blocks (§2, step 1) does that.
+**Reconciliation pass (Proposed).**
 
-**Reconciliation pass.** Extraction Verification runs last and already
-reads every value with its basis. Extend it as the safety net:
-1. An empty field whose basis names a value: write it, flagged. The count
-   per paper measures how well the rule is followed.
-2. Checks in code: homozygous with origin Unknown or De novo; onset after
-   diagnosis; death before report; an age unit implausible for the person;
-   a segregation count above the genotyped members.
-3. Later: what one step found and another did not use (a pedigree legend,
-   a second identifier spelling).
+*Reason.* Extraction Verification runs last and already reads every value
+with its basis, so it can catch what the rule above misses.
 
-It never overwrites a filled or curator-edited value, and is capped per
-paper and field.
-
-**Rollout.** One field at a time, onset age first, reading every newly
-filled value. The curators' inferences are not always right: for COL5A1 the
-sheet enters age 1 as a diagnosis age where the paper describes onset.
-
-**Keep in view.** Inferred values feed LOD and points before review.
-Sign-off is recorded only for occurrences and HPO terms, not for an
-individual's ages or sex.
+*Solution.* It writes an empty field whose basis names a value, flagged, and
+runs checks in code: homozygous with origin Unknown or De novo; onset after
+diagnosis; death before report; an age unit implausible for the person; a
+segregation count above the genotyped members. It never overwrites a filled
+or curator-edited value, and is capped per paper and field.
 
 ## 2. Harmonization: evidence in, verified candidates out (Agreed)
 
-**Problem.** Harmonization gets the variant's plain fields as JSON: no
-paper, no basis, no citations. It runs a fixed sequence of states with call
-limits ("dbsnp_lookup EXACTLY ONCE") and returns nothing when they run out,
-even when the cause is visible.
+**Reason.** Harmonization sees only the variant's plain fields, and returns
+nothing when its fixed sequence of lookups runs out, even when the paper
+shows the cause. MASP1 c.891+1G>T is one base off: c.892+1G>T has the
+paper's reference base and is the "splice donor site in intron 6" the paper
+names. BUB1B ss802470619 is a misprint of ss804270619, which the figures
+print and which is the curators' coordinate.
 
-**Two cases.**
-- **MASP1 c.891+1G>T** (two probands, four rows). VariantValidator rejects
-  it: exon 6 ends at c.892. c.892+1G>T maps to chr3:187253167 C>A (GRCh38)
-  with the paper's reference base, and the paper calls it a splice donor
-  site in intron 6. ClinVar has neither spelling, so a re-run alone will
-  not fix it.
-- **BUB1B ss802470619.** dbSNP does not know it. The figures print
-  ss804270619, which is rs576524605, chr15:40117088 G>A, the curators'
-  coordinate; it matches the paper's alleles and its "44 kb upstream" (43.9
-  kb). Extraction noted the second spelling in a basis harmonization never
-  sees.
-
-**Change.**
-1. **Evidence in.** The input carries the variant's evidence blocks: each
-   field's basis and citations with the cited text, as Extraction
-   Verification already receives. Add `read_block(anchor)` for the table
-   row or caption a citation points into.
-2. **Candidates.** A last state, entered only when the others return
-   nothing. The agent may propose a few candidates of named kinds, each
-   with the passage that motivates it:
-   - another spelling the paper prints;
-   - a nearby position the transcript accepts (table below).
-   Never a free guess.
-3. **Verified in code.** `verify_candidate` checks a candidate against what
-   the paper states: bases; target gene or stated distance; predicted
-   protein; intron, exon or splice-site type (`intron_boundaries` has the
-   exon structure). Written only when every applicable check passes, at
-   least two applied, and exactly one candidate survives; flagged inferred,
-   confidence medium at most, correction stated in the basis.
-4. A candidate that passes one check is named in a flag, not written.
+**Solution.**
+1. A new list field on the variant, `other_identifiers`, holds every other
+   form the paper prints, exactly as printed and cited; harmonization tries
+   each.
+2. Harmonization also receives the variant's evidence blocks (basis and
+   cited text): they hold the facts a candidate is checked against, and say
+   which inputs are inferred (§1).
+3. When everything else returns nothing, the agent may propose a few
+   candidates: another printed spelling, or a nearby position the
+   transcript accepts. Never a free guess.
+4. Code checks each candidate against what the paper states (bases, gene or
+   stated distance, predicted protein, intron or exon), and writes it only
+   when at least two checks apply, all pass and exactly one candidate
+   survives; it is flagged inferred. A candidate that passes one check is
+   named in a flag instead.
 5. Lookup limits become a budget per variant.
 
-**Nearby positions, by kind of rejection.**
-
-| Rejection | What confirms a nearby position | Strength |
-|---|---|---|
-| Intronic offset not at an exon boundary (MASP1) | One boundary in the window; the intron or splice site the paper names | Medium |
-| Reference mismatch, protein change stated | Predicted protein is the paper's (already done for exonic changes) | Strong |
-| Reference mismatch, deletion or duplication naming its bases | Those bases occur at one place in the window | Medium to strong |
-| Reference mismatch, single base, no protein change | One base, which fits by chance one time in four | Weak: flag only |
-| Position off the transcript | Another transcript or numbering | Leave to the transcript search |
-
-Window: one base for intronic offsets, wider where the confirmation is
-strong. Never applied to a description VariantValidator accepts as written.
-
-**Where a second spelling goes.** A new list field on the variant,
-`other_identifiers`: every other form the paper prints for this variant,
-exactly as printed, each with its citation. Today there is nowhere to put
-one. The `variant` field holds one name, `rsid` takes only "rs" plus
-digits, and a submission id such as ss802470619 lives inside the variant's
-name; the second spelling ended up in a basis, which is the parking that §1
-rules out. Extraction does not judge which spelling is the typo: the form
-the paper uses most is the name, the rest go in the list, and harmonization
-tries each.
-- Model, a JSON column added with a plain `add_column` (no table rebuild),
-  converter, a generic extraction prompt rule (only forms the paper prints,
-  never a guessed correction), and a read-only list in the Variant panel.
-- Harmonization receives it with no further work: its input is built from
-  the variant model's fields.
-
-**Before building.** Search stored harmonization notes on dev-caa for
-rejections, to see what else this touches. The table's rows beyond MASP1
-are reasoned, not observed.
+Before building, search dev-caa's stored harmonization notes for rejections,
+to see what else this touches.
 
 ## 3. SpliceAI for indels (Proposed)
 
-The tool keeps VEP's precomputed score and asks the SpliceAI Lookup only
-when VEP returns none (`vep_lookup`). For four deletions the stored score
-is about 0 where the Lookup, at the same 50 bp window, gives AIFM1 0.99,
-CANT1 0.36, DNAAF6 0.24, DGKE 0.14; three cross 0.2.
+**Reason.** The tool keeps VEP's precomputed score and asks the SpliceAI
+Lookup only when VEP returns none. For four deletions the stored score is
+about 0 where the Lookup, at the same 50 bp window, gives AIFM1 0.99, CANT1
+0.36, DNAAF6 0.24 and DGKE 0.14; three cross 0.2.
 
-- First check whether VEP returns a true zero or the parser misreads it.
-- Then: Lookup for insertions and deletions, VEP for single-base changes.
-- Window: curators use 500 bp, the tool 50. Under the conventions rule (§8)
-  the tool moves to 500 once the curators confirm it. That clears 12 rows,
-  none crossing 0.2, and needs the Lookup for every variant: self-host
-  `weisburd/spliceai-38` or accept the public rate limit.
+**Solution.** First check whether VEP returns a true zero or the parser
+misreads it. Then use the Lookup for insertions and deletions, and VEP for
+single-base changes. The window moves from 50 bp to the curators' 500 once
+they confirm it (§8): that clears 12 rows, none crossing 0.2, and needs the
+Lookup for every variant, self-hosted (`weisburd/spliceai-38`) or at the
+public rate limit.
 
 ## 4. Weeks and gestational ages (Proposed; gestational part Agreed)
 
-`AgeUnit` is Years, Months, Days, and the prompt says to match the unit in
-the text. Two separate problems came out of it; neither was scored.
+**Gestational age (Agreed): never filled into an age field.**
 
-**Gestational age (Agreed): never filled into an age field.** A gestational
-age counts weeks of pregnancy from before birth. The age fields (report,
-onset, diagnosis, death) count from birth, so it is not a value for any of
-them. HYLS1 Fetus 2, "15 weeks' gestation", was stored as report age 15
-Years.
-- Prompt rule in the demographics step: a gestational age ("15 WG",
-  "terminated at 20 weeks", "detected at 22 weeks' gestation", "born at 34
-  weeks") is never written to an age field, in any unit.
-- The age fields stay empty for it, and the onset category says Antenatal,
-  which the prompt already supports.
-- This is not an exception to the fill rule of §1: that rule fills a value
-  the agent can name *for the field*. A gestational age is not an age at
-  onset, diagnosis, report or death. It stays in the basis.
-- No gestational-age field is added.
+*Reason.* A gestational age counts weeks of pregnancy; the age fields
+(report, onset, diagnosis, death) count from birth. HYLS1 Fetus 2, "15
+weeks' gestation", was stored as report age 15 Years.
 
-**Weeks (Proposed).** "11 weeks old" is an ordinary postnatal age. PIGA
-IV-2 "11 weeks" and IV-4 "10 weeks" were stored as 11 and 10 Months. Add
-`Weeks` to the enum: a migration, and a weeks case wherever an age becomes
-an onset category.
+*Solution.* A prompt rule in the demographics step: a gestational age ("15
+WG", "terminated at 20 weeks", "born at 34 weeks") is never written to an
+age field, in any unit. The fields stay empty, the onset category says
+Antenatal, and the age stays in the basis. This is not an exception to §1,
+which fills a value the agent can name for the field. No gestational-age
+field is added.
+
+**Weeks (Proposed).**
+
+*Reason.* "11 weeks old" is an ordinary postnatal age, and `AgeUnit` has no
+weeks. PIGA IV-2 "11 weeks" and IV-4 "10 weeks" were stored as 11 and 10
+Months.
+
+*Solution.* Add `Weeks` to the enum: a migration, and a weeks case wherever
+an age becomes an onset category.
 
 ## 5. Testing methods (Proposed, check first)
 
-The field is how this individual's DNA was tested, finding as well as
-confirming, up to two methods; the prompt already allows mapping steps.
-Agreement on 52 rows: curator's first method among the tool's 20, any
-method 37, same set 12.
+**Reason.** The field is how this individual's DNA was tested, up to two
+methods. On 52 rows the curator's first method is among the tool's in 20,
+any method matches in 37, and the sets are equal in 12. The tool drops
+mapping steps, which put a family on the higher points row: linkage in
+MYH6, FLT4, ALX3 and COL5A1, homozygosity mapping in OPTN, SNP arrays in
+DNAAF1 and AIFM1. About 10 more rows are curators writing PCR for
+amplify-then-sequence.
 
-- **Mapping steps matter**: linkage and homozygosity mapping put a family
-  on the higher points row. The tool lacks linkage in MYH6, FLT4, ALX3 and
-  COL5A1, homozygosity mapping in OPTN, SNP arrays in DNAAF1 and AIFM1; it
-  kept only the sequencing next to the variant. The curator is wrong in two
-  linkage rows (TERC), and the tool has linkage the curator lacks in two.
-- **Change:** mapping in this individual's family is one of the two
-  methods, ahead of a confirmation step. First find out why the existing
-  wording is not followed, and whether any family's points change.
-- **PCR:** about 10 rows are curators writing PCR for amplify-then-sequence,
-  which the tool's prompt folds into sequencing. Under the conventions rule
-  (§8) the tool lists PCR as the curators do, once they confirm that is the
-  intent. No effect on points.
-- Score this field as set overlap, not "first method".
+**Solution.** Mapping in this individual's family is one of the two
+methods, ahead of a confirmation step. First find out why the existing
+wording is not followed, and whether any family's points change. List PCR
+as the curators do once they confirm it (§8); it has no effect on points.
+Score this field as set overlap, not "first method".
 
 ## 6. Segregation counts in large pedigrees (Open)
 
-The SOP counts a segregation only for a known genotype: affected tested
-carriers, plus obligate carriers (`docs/segregation.md`). The tool follows
-that.
+**Reason.** The SOP counts a segregation only for a known genotype, and the
+tool follows it (`docs/segregation.md`). In CLCN5 (about 10 rows) the
+curators counted affected symbols in the drawing; in COL5A1 they used a
+stated total for relatives the paper never lists. One real tool gap:
+obligate carrier females are left out in X-linked families.
 
-- **CLCN5** (about 10 rows): curators counted affected symbols in the
-  drawing, and their LOD is 0.3 x the affected count including the proband.
-  Gel lanes are unlabelled in two of three families. Mostly a curator
-  convention.
-- **COL5A1:** curators used stated totals; the seven relatives are never
-  listed, so the tool has no one to count.
-
-**Tool gaps.** Obligate carrier females are left out in X-linked families
-(one family counted as its five affected males): find out whether the miss
-is in extraction or counting. A stated count has nowhere to go (decision).
-
-About five CLCN5 verdicts in the sensitivity PDF are marked CAA bug on the
-figure count alone; Both or Neither would be fairer.
+**Solution.** Find out whether the obligate-carrier miss is in extraction
+or in counting, and fix it there. Decide whether a stated count ("all seven
+affected relatives tested") is accepted with a flag; it has nowhere to go
+today. About five CLCN5 verdicts marked CAA bug on the figure count alone
+would be fairer as Both or Neither.
 
 ## 7. Trace, low priority and one-offs
 
-- **REVEL missing** (Trace): PPARG, LZTR1, UROD, MGP; dbNSFP has the score.
-  **AlphaMissense missing** for one MASP1 variant. Possibly one cause.
-- **Pedigree-symbol phenotypes** (Low): the HPO prompt excludes the
-  pedigree figure. Six of 196 papers have a legend mapping symbols to
-  findings (CLCN5, SAMD9L, LIPE, MSH2, EDARADD 2021, B2M); only CLCN5 has
-  no other source, and its legend is garbled. Allow a finding when the
-  legend names it, marked uncertain. Risk: the vision model's reading of
-  fills.
+- **REVEL missing** (Trace): PPARG, LZTR1, UROD, MGP, though dbNSFP has the
+  score; AlphaMissense missing for one MASP1 variant. Possibly one cause.
+- **Pedigree-symbol phenotypes** (Low): six of 196 papers have a legend
+  mapping symbols to findings, and only CLCN5 has no other source. Allow a
+  finding the legend names, marked uncertain.
 - **Two-part HPO phrases:** the tool linked one half (RBM10).
 - **Variant type:** IFT140 deletion across the exon-intron boundary typed
   as frameshift; VEP says splice donor.
 - **Functional data:** credited from a non-variant-specific assay (AFG3L2)
   and a cited earlier study (DNASE1L3).
-- **Proband labelling, CLCN5:** a family left with no proband; the
-  "previously reported" rule applied to a mutation new in this paper.
+- **Proband labelling, CLCN5:** a family left with no proband.
 
 ## 8. Curator conventions (Agreed in principle)
 
-**Rule.** The tool should record things the way the curators do. For each
-difference below: confirm the convention with the curators, then implement
-it in the tool. The table separates conventions from errors, because only
-the first should be copied.
+**Reason.** The tool and the curators sometimes record the same fact
+differently, and the review counted each as a mismatch. Some differences
+are curator conventions the tool should follow; others are curator errors
+it should not copy.
 
-**Conventions: align the tool**
+**Solution.** Confirm each convention with the curators, then implement it
+in the tool.
+- **Align:** PCR listed for amplify-then-sequence, and the mapping step
+  recorded (§5); SpliceAI at 500 bp (§3); de novo "no" for a homozygous or
+  shared variant, and onset as the age of the first reported feature (§1).
+- **Confirm first:** which method is "Testing method 1"; exon numbers
+  written against the exon count; an age entered as diagnosis where the
+  paper describes onset (COL5A1).
+- **Do not copy, raise with them:** gnomAD as one population's frequency;
+  functional data marked against what the paper tested; a LOD calculated
+  where one is published; segregations counted from drawn symbols, which
+  contradicts the SOP (§6); de novo recorded inconsistently.
 
-| Field | Curators | Tool today | Change |
-|---|---|---|---|
-| Testing method | PCR listed when a region is amplified and then sequenced (about 10 rows) | PCR only when the product itself reads the result | List PCR as curators do (§5) |
-| Testing method | The mapping step that found the locus is recorded | Often only the sequencing | Mapping is one of the two methods (§5) |
-| SpliceAI | 500 bp window | 50 bp | Move to 500 (§3) |
-| De novo | "No" for a homozygous variant or one shared with relatives | Unknown unless parents were tested | Record inherited, flagged (§1) |
-| Onset age | Age of the first reported feature | Empty unless the paper says "onset" | Fill, flagged (§1) |
-
-**To confirm before aligning** (may be a convention, may be a slip)
-
-- Which method goes in "Testing method 1" and which in "2".
-- Exon and intron numbers written against the exon count ("intron 6/11").
-- Age entered as diagnosis where the paper describes onset (COL5A1).
-
-**Not to copy: raise with the curators**
-
-- gnomAD entered as one population's frequency, not the maximum (6 rows).
-- Functional data marked No where the paper tests the variant, or Yes where
-  it tested others (10 rows).
-- A LOD calculated where the paper publishes one.
-- Segregations counted from affected symbols in the drawing, and LOD as 0.3
-  x the affected count including the proband. This contradicts the SOP's
-  rule that only genotyped members count (§6), so it needs the curators'
-  view before either side changes.
-- De novo recorded inconsistently: Unknown where the paper names the
-  carrier parent, "no" with no relative tested and no family evidence.
-
-**How.** One short conventions list, agreed with the curators and kept in
-the repo, that the prompts are written against. It would also be the basis for
-a corrected answer key, if the evaluation of §9 is picked up.
+Keep one short conventions list in the repo, agreed with the curators, that
+the prompts are written against.
 
 ## 9. A standing evaluation (Deferred)
 
-Skipped for now (decided 8 December). Recorded for when it is picked up:
+**Reason.** There is no repeatable way to measure a change: the scorer and
+exports that produced the reports were in a temporary folder, and only the
+reports are kept. The sheet also has about as many errors as the tool (56
+curator-side to 42 tool-side in single-proband fields), so headline
+agreement understates the tool.
 
-- The idea: the scorer and a corrected answer key in the repo, run on a
-  fixed set of papers before and after each change.
-- The scorer, exports and build scripts that produced the reports are in a
-  temporary folder and may not survive; the reports themselves do.
-- Until then, a change is checked on the specific papers named in its
-  section, and the general fill rule of §1 goes one field at a time.
-- The sheet has about as many errors as the tool: single-proband fields, 56
-  curator-side to 42 tool-side. Most "tool only" HPO terms are findings the
-  paper reports and the sheet did not code (291 and 125), so headline
-  agreement understates the tool.
-- Blind spots: age units were never compared, and one assay named two ways
-  counts as a miss.
+**Solution.** Deferred on 8 December. When picked up: the scorer and a
+corrected answer key in the repo, run on a fixed set of papers before and
+after each change, with age units and assay synonyms compared. Until then
+each change is checked on the papers named in its section.
 
 ## Decided against
 
@@ -378,6 +272,6 @@ Skipped for now (decided 8 December). Recorded for when it is picked up:
 - Most counts come from the single-proband set.
 - §1's counts are keyword upper bounds; its adjudicated evidence is the de
   novo rows and two onset-age rows.
-- §2 rests on two variants.
+- §2 rests on two variants; its nearby-position step is reasoned beyond MASP1.
 - Six families on dev-caa were last scored before PR #570 (papers 41, 72,
   83, 186, 153, 197); a re-run updates the stored reason, not the score.
