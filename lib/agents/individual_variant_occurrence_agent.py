@@ -15,7 +15,11 @@ from lib.models.patient_variant_occurrences import (
 # assays rather than one technique. test_every_testing_method_is_defined
 # keeps it complete.
 TESTING_METHOD_DEFINITIONS: dict[TestingMethod, str] = {
-    TestingMethod.chromosomal_microarray: 'an array measuring copy number across the genome (CMA, array CGH)',
+    TestingMethod.chromosomal_microarray: (
+        'an array measuring copy number across the genome (CMA, array CGH); '
+        'an array read to map a locus is Linkage Analysis or Homozygosity '
+        'Mapping'
+    ),
     TestingMethod.mlpa: 'multiplex ligation-dependent probe amplification, copy number of exons',
     TestingMethod.next_generation_sequencing_panels: 'massively parallel sequencing of a set of genes, short of the exome',
     TestingMethod.exome_sequencing: 'whole-exome or clinical exome sequencing',
@@ -26,8 +30,14 @@ TESTING_METHOD_DEFINITIONS: dict[TestingMethod, str] = {
         'deletion-spanning or breakpoint PCR); PCR that only amplifies DNA '
         'for sequencing is part of the sequencing'
     ),
-    TestingMethod.homozygosity_mapping: 'shared runs of homozygosity used to locate the gene',
-    TestingMethod.linkage_analysis: 'markers traced through the family to map the locus',
+    TestingMethod.homozygosity_mapping: (
+        'shared runs of homozygosity used to locate the gene, whatever read '
+        'the markers (microsatellites, a SNP array)'
+    ),
+    TestingMethod.linkage_analysis: (
+        'markers or haplotypes traced through the family to map the locus, '
+        'whatever read the markers (microsatellites, a SNP array)'
+    ),
     TestingMethod.genotyping: (
         'a targeted assay calling the allele at a known position that has no '
         'value of its own (TaqMan, KASP, SNaPshot, MassARRAY, allele-specific '
@@ -91,11 +101,23 @@ Return **exactly** the following for each link:
   and any method, `Unknown` included, as tested, so a tested patient with an
   empty list is miscounted.
   A patient the paper tests two ways carries both (Sanger Sequencing and
-  Restriction Digest for a proband sequenced and then digested; Linkage
-  Analysis and Sanger Sequencing for a family mapped and then sequenced), each
+  Restriction Digest for a proband sequenced and then digested), each
   cited to the sentence that names it; one method when the paper names one.
-  Only a test of this patient's DNA is a testing method: one that read,
-  screened for or mapped the variant.
+  Only a test of this patient's DNA is a testing method: one that read or
+  screened for the variant, or mapped the locus it lies in.
+  Mapping is the one method that never reads the variant. Linkage Analysis
+  and Homozygosity Mapping locate a region in a family, before the variant is
+  known, so no sentence about how the variant was found names them; the
+  paper says it where it describes how the gene was found. It is still how
+  this patient was tested. When the paper mapped the locus in this patient's
+  family, the proband and every member with a reported result carry the
+  mapping method alongside the method that read the variant in them (Linkage
+  Analysis and Sanger Sequencing for a family mapped and then sequenced),
+  cited to the sentence that describes the mapping. Mapping done in other
+  families of the paper gives this patient nothing.
+  With more than two methods, keep in this order: the mapping method; the
+  method that found the variant in this patient; then a step that screened
+  for, confirmed or followed it (a digest, SSCP, a second sequencing run).
   RNA studies (RT-PCR, cDNA sequencing, minigene assays), protein and
   functional assays (immunohistochemistry, western blot, enzyme activity) and
   the screening of controls are evidence about the variant, not how the
@@ -312,6 +334,11 @@ BEFORE RETURNING, CHECK:
   their variants differently (one variant by MLPA, the other by sequencing).
   A patient with no method while others in their group have one is right
   only when the paper leaves them out of the group's statement.
+- Mapping, family by family. For each family, ask how the paper came to the
+  gene: a linkage scan, homozygosity mapping or an array scan of that family
+  puts the mapping method on its proband's links and on those of every member
+  with a reported result. A family whose links name only the methods that
+  read the variant is right only when the paper mapped nothing in it.
 - Tested or inferred, patient by patient. Before finishing, go through the
   links once more: each one whose patient the paper reports a result for
   carries a method (`Unknown` when none is named), and each one made by
