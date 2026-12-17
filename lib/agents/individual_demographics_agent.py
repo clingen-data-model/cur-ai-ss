@@ -71,6 +71,17 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
   - A patient the paper gives at two ages (examined at 4, seen again at 9) is
     reported at the later one: age_report is the oldest age the paper gives
     for them, and a younger age is an earlier examination, named in the basis.
+  - age_onset is filled when you can name it (the rule is in FLAGS). When
+    the paper gives no onset in so many words, the onset is the youngest age
+    at which it reports a feature of the condition for this patient -- a
+    first symptom, an abnormal finding, a surgery or treatment for it ("skin
+    cancers were excised from the age of 26" is an onset at 26) -- with an
+    inferred flag that names the feature. An age at diagnosis, at report or
+    at death is not an onset by itself: the condition began at or before it,
+    which names no age, so age_onset stays None with that in its basis. A
+    feature the paper shows was present at birth (a congenital anomaly, a
+    finding on the newborn's examination) has no number: age_onset is None
+    and onset_category says Congenital, whatever later ages the paper gives.
 
 - age_diagnosis_unit, age_report_unit, age_death_unit, age_onset_unit (enum: Years, Months, Days):
   - Extract the unit of measurement for the corresponding age field
@@ -88,6 +99,9 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
     Congenital, "prenatal" or "in utero" Antenatal, "infantile-onset"
     Infantile, "adult-onset" Adult. Unknown when the paper gives neither.
     Cite the same block as age_onset.
+    Filled when you can name it, like age_onset: a category that follows
+    from an age_onset you filled that way, or from a feature present at
+    birth, is flagged with it -- one flag for the two fields.
 
 - country_of_origin (EvidenceBlock[enum of valid country names]):
   - Extract from geographic references: a statement about the patient, their
@@ -215,7 +229,11 @@ Guidelines:
    but does not state (an age from "in her thirties", a country from a surname
    or a study site, an affected status from a genotype) stays Unknown or None;
    say the implied value in that field's basis. That is the rule working,
-   not a flag. A pedigree symbol, a kinship word and a cohort or family
+   not a flag. The exception is age_onset and onset_category, which are
+   filled when you can name them, under their own rule above: an onset read
+   from the first feature the paper dates goes in the field, flagged. An
+   onset you cannot name ("in her thirties", "since childhood" for the age)
+   still stays None. A pedigree symbol, a kinship word and a cohort or family
    description are not implications: the sex rule and COHORT AND FAMILY
    DESCRIPTIONS above say why, and the same holds for the affected status a
    filled symbol shows.
@@ -228,6 +246,9 @@ Guidelines:
      as a circle, a "woman" the text calls the father.
    - ambiguous: an age tied to an event the paper does not name clearly
      (a diagnosis age taken from an evaluation), or given as a range.
+   - inferred: an age_onset or onset_category filled from a feature the
+     paper dates, not from a stated onset. Name the feature, and any other
+     age that could be the onset.
    Not: a field the paper leaves unstated, a value rule 1 kept at Unknown,
    a value taken from the cohort or family description (the rule above makes
    it a statement about the member), a unit conversion, proband status or

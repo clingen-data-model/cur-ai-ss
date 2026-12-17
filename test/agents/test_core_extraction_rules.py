@@ -485,6 +485,44 @@ def test_demographics_prompt_reads_sex_from_the_pedigree_and_kinship_words():
     assert 'a "brother" drawn\n     as a circle' in prompt
 
 
+def test_a_field_the_agent_can_name_is_filled_and_flagged():
+    """Validation set, 2026-12: the tool left a field empty when the paper did
+    not state the value in so many words, with the value named in the empty
+    field's basis, because the shared rule said to put an implied value
+    there. FANCM: skin cancers excised from age 26, no onset stored. LZTR1:
+    heart defects on the newborn's echocardiogram, no onset stored. Every
+    value is a suggestion until a curator confirms it, so the value goes in
+    the field with an inferred flag. Fields opt in one at a time; onset is
+    the first."""
+    assert 'Fill a field you can name the value for' in FLAG_RULES
+    assert 'is "filled when you can name it"' in FLAG_RULES
+    assert 'and an inferred flag' in FLAG_RULES
+    assert 'fill the one the paper supports better and name the other' in FLAG_RULES
+    # The limits: one value, tied to this row; everything else stays empty.
+    assert 'Not a range, an estimate, or a fact about someone else' in FLAG_RULES
+    assert 'A field your task does not\n  mark this way follows its own rule' in (
+        FLAG_RULES
+    )
+    # The old instruction stands for fields that have not opted in.
+    assert "value in that field's basis, not in a flag" in FLAG_RULES
+    assert 'A field filled when you can\n    name it is not withheld' in FLAG_RULES
+
+    prompt = INDIVIDUAL_DEMOGRAPHICS_AGENT_INSTRUCTIONS
+    assert 'age_onset is filled when you can name it' in prompt
+    assert (
+        'the youngest age\n    at which it reports a feature of the condition' in prompt
+    )
+    # A diagnosis, report or death age bounds the onset without naming it.
+    assert 'is not an onset by itself' in prompt
+    # Present at birth: the category says it, with no number.
+    assert 'age_onset is None\n    and onset_category says Congenital' in prompt
+    assert 'one flag for the two fields' in prompt
+    # The no-inference guideline keeps every other field, and names the exception.
+    assert 'Extract only stated information. Do NOT infer.' in prompt
+    assert 'The exception is age_onset and onset_category' in prompt
+    assert '- inferred: an age_onset or onset_category filled from a feature' in prompt
+
+
 def test_demographics_prompt_takes_ancestry_and_status_from_the_cohort_description():
     """Paper 109 (PKD1, "41 unrelated Thai families" in "an Asian population")
     came back with race Asian and country Thailand for most probands and
