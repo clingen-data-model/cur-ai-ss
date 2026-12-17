@@ -2458,6 +2458,11 @@ def _variant_to_resp(row: VariantDB, session: Session) -> VariantResp:
         hgvs_c_evidence=_from_storage(AttributedEvidenceBlock, row.hgvs_c_evidence),
         hgvs_p_evidence=_from_storage(AttributedEvidenceBlock, row.hgvs_p_evidence),
         hgvs_g_evidence=_from_storage(AttributedEvidenceBlock, row.hgvs_g_evidence),
+        other_names=list(row.other_names or []),
+        other_names_evidence=[
+            _from_storage(AttributedEvidenceBlock, block)
+            for block in row.other_names_evidence or []
+        ],
         variant_type_evidence=_from_storage(
             HumanEvidenceBlock, row.variant_type_evidence
         ),

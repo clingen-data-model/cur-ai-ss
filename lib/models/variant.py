@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -170,6 +171,15 @@ class Variant(BaseModel):
     hgvs_p: EvidenceBlock[Optional[str]]
     hgvs_g: EvidenceBlock[Optional[str]]
 
+    # Every other form the paper prints for this same variant, exactly as
+    # printed and each cited: a second spelling of an identifier, a legacy
+    # name, the change on another transcript or numbering. The fields above
+    # hold one value each, so a second printed form had nowhere to go and
+    # harmonization, which sees only these fields, never saw it: BUB1B's
+    # ss802470619 in the text is a misprint of the ss804270619 its figures
+    # print (validation set, 2026-12). Empty for a variant printed one way.
+    other_names: List[EvidenceBlock[str]] = Field(default_factory=list)
+
     # Variant type with evidence
     variant_type: EvidenceBlock[VariantType]
 
@@ -262,6 +272,7 @@ class VariantResp(BaseModel):
     hgvs_c: Optional[str]
     hgvs_p: Optional[str]
     hgvs_g: Optional[str]
+    other_names: list[str] = Field(default_factory=list)
     variant_type: str
     functional_evidence: bool
     main_focus: bool
@@ -285,6 +296,9 @@ class VariantResp(BaseModel):
     hgvs_c_evidence: AttributedEvidenceBlock[Optional[str]]
     hgvs_p_evidence: AttributedEvidenceBlock[Optional[str]]
     hgvs_g_evidence: AttributedEvidenceBlock[Optional[str]]
+    other_names_evidence: List[AttributedEvidenceBlock[str]] = Field(
+        default_factory=list
+    )
     variant_type_evidence: HumanEvidenceBlock[str]
     functional_evidence_evidence: HumanEvidenceBlock[bool]
     main_focus_evidence: HumanEvidenceBlock[bool]
@@ -428,6 +442,15 @@ class VariantDB(Base):
     hgvs_c: Mapped[str | None] = mapped_column(String, nullable=True)
     hgvs_p: Mapped[str | None] = mapped_column(String, nullable=True)
     hgvs_g: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    # The paper's other printed forms of this variant (Variant.other_names):
+    # the strings, and one evidence block per string in the same order.
+    other_names: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
+    other_names_evidence: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
 
     # Variant type
     variant_type: Mapped[str] = mapped_column(String, nullable=False)

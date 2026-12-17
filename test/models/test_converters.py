@@ -380,3 +380,48 @@ def test_apply_individual_demographics_stores_citations():
     assert row.sex_evidence['citations'] == [{'anchor': 'table-1-row-2', 'quote': 'F'}]
     assert 'quote' not in row.sex_evidence
     assert row.race_evidence['citations'] == []
+
+
+def test_variant_to_db_keeps_the_papers_other_names_with_their_evidence():
+    """A second printed form of a variant (BUB1B's ss802470619 in the text,
+    ss804270619 in the figures) is stored as a string beside its evidence
+    block, in the same order, so harmonization can be given the strings."""
+    from lib.models.converters import variant_to_db
+    from lib.models.evidence_block import EvidenceBlock
+    from lib.models.variant import Variant, VariantType
+
+    def block(value):
+        return EvidenceBlock(
+            value=value, reasoning='printed', citations=[_cite(str(value))]
+        )
+
+    variant = Variant(
+        variant=block('ss802470619'),
+        transcript=block(None),
+        protein_accession=block(None),
+        genomic_accession=block(None),
+        lrg_accession=block(None),
+        gene_accession=block(None),
+        genomic_coordinates=block(None),
+        genome_build=block(None),
+        rsid=block(None),
+        caid=block(None),
+        hgvs_c=block(None),
+        hgvs_p=block(None),
+        hgvs_g=block(None),
+        other_names=[block('ss804270619'), block('G>A, 44 kb upstream')],
+        variant_type=block(VariantType.non_coding),
+        functional_evidence=block(True),
+        main_focus=block(True),
+    )
+    row = variant_to_db(7, variant)
+    assert row.other_names == ['ss804270619', 'G>A, 44 kb upstream']
+    assert [b['value'] for b in row.other_names_evidence] == row.other_names
+    assert row.other_names_evidence[0]['reasoning'] == 'printed'
+
+    # A variant printed one way: the field can be left out altogether.
+    fields = variant.model_dump()
+    del fields['other_names']
+    plain = variant_to_db(7, Variant(**fields))
+    assert plain.other_names == []
+    assert plain.other_names_evidence == []

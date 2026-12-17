@@ -170,6 +170,34 @@ For the "variant" field (overall variant identification):
 - basis → explanation of how this variant was identified (which section, context, data type, etc.)
 
 ------------------------------
+OTHER NAMES
+------------------------------
+A paper often prints one variant more than one way: in the text and again in
+a table or a figure, under an older name beside the HGVS one, on two
+transcripts, with an identifier spelled one way in one place and another way
+elsewhere. Each field above holds one form. Every other form the paper prints
+for this same variant goes in "other_names", one entry per distinct form:
+- value → the form exactly as printed: a second c. or p. description, a
+  older name ("IVS6+1G>T", "W350X"), a genomic position, a database
+  identifier of any kind, the same identifier as it is spelled elsewhere
+- citations → the block that prints that form, with the form as the quote
+- basis → where it appears and what makes it the same variant (the same table
+  row, the same patient, "also known as", a figure of the same change)
+
+Rules:
+- Only forms the paper itself prints. Never a form you converted, corrected
+  or looked up.
+- Not a value already in a field above, and not a difference of spacing or
+  letter case alone.
+- Two places that disagree about one name (a digit transposed between the
+  text and a figure, a position that differs by one) are both kept: one in
+  its field, the other here. Do not choose the right one and do not correct
+  either; harmonization tries each.
+- A form that names a different change is a different variant, not another
+  name of this one.
+- An empty list when the paper prints the variant one way.
+
+------------------------------
 FUNCTIONAL EVIDENCE ASSESSMENT
 ------------------------------
 Evaluate whether the paper provides experimental validation:

@@ -822,3 +822,30 @@ def test_every_testing_method_is_defined():
     assert '<<TESTING_METHODS>>' not in prompt
     for method in TestingMethod:
         assert f'  - `{method.value}`: ' in prompt
+
+
+def test_variant_prompts_carry_the_papers_other_printed_forms():
+    """Validation set, 2026-12, BUB1B: the text prints the variant's dbSNP
+    submission id as ss802470619 and the figures as ss804270619. Extraction
+    had one field per identifier, so the second spelling reached only a
+    basis, and harmonization, which is given the row's fields and no evidence
+    text, never saw it. `other_names` holds every other printed form, and
+    harmonization tries each one."""
+    extraction = VARIANT_EXTRACTION_AGENT_INSTRUCTIONS
+    assert 'OTHER NAMES' in extraction
+    assert 'goes in "other_names", one entry per distinct form' in extraction
+    # Only what the paper prints, both spellings kept, neither corrected.
+    assert 'Never a form you converted, corrected\n  or looked up' in extraction
+    assert 'are both kept: one in\n  its field, the other here' in extraction
+    assert 'A form that names a different change is a different variant' in extraction
+    assert 'An empty list when the paper prints the variant one way' in extraction
+
+    harmonization = VARIANT_HARMONIZATION_AGENT_INSTRUCTIONS
+    assert "- other_names (the paper's other printed forms" in harmonization
+    assert "resolved by that kind's state like the field of that kind" in harmonization
+    # An identifier that is neither rsID nor CAID is still a search term.
+    assert 'a dbSNP submission id\n"ss..."' in harmonization
+    assert (
+        'Two spellings of\none name that differ are a sign one is a misprint'
+        in harmonization
+    )

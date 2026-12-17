@@ -1,3 +1,5 @@
+from typing import Any
+
 from lib.agents.figure_describer import DescribedFigure
 from lib.models import FigureDescriptionDB, PatientDB, VariantDB
 from lib.models.evidence_block import HumanEvidenceBlock, ReasoningBlock
@@ -142,7 +144,7 @@ def hpo_to_db(
 
 def variant_to_db(paper_id: int, variant: Variant) -> VariantDB:
     """Convert Variant to VariantDB, extracting values and evidence from EvidenceBlocks."""
-    kwargs = {
+    kwargs: dict[str, Any] = {
         'paper_id': paper_id,
     }
 
@@ -170,6 +172,9 @@ def variant_to_db(paper_id: int, variant: Variant) -> VariantDB:
         field_value = getattr(variant, field_name)
         kwargs[field_name] = field_value.value
         kwargs[f'{field_name}_evidence'] = field_value.model_dump()
+
+    kwargs['other_names'] = [name.value for name in variant.other_names]
+    kwargs['other_names_evidence'] = [name.model_dump() for name in variant.other_names]
 
     return VariantDB(**kwargs)
 

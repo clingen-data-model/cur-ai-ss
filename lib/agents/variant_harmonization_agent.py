@@ -1287,6 +1287,21 @@ in the input is resolved on its own, by the state that handles it:
 hgvs_p is not resolved on its own: it is what State 3's consequence check and
 the reconciliation in State 6 test the others against.
 
+other_names holds every other form the paper prints for this same variant,
+exactly as printed: a second c. description, a legacy name, a genomic
+position, an identifier as it is spelled elsewhere in the paper. Each entry
+is one more notation of the paper's, of the kind its form shows, and is
+resolved by that kind's state like the field of that kind: an identifier by
+State 2, a c. description or an intron name by State 3, a genomic change or
+position by State 1, a protein form or any other name as a search term in
+State 4. An identifier that is not an rsID or CAID (a dbSNP submission id
+"ss...", a ClinVar or HGMD accession) is a search term too. Try an entry
+whenever the field of its kind is empty or did not resolve; when both
+resolve, they are two notations to reconcile in State 6. Two spellings of
+one name that differ are a sign one is a misprint: the one that resolves to
+an allele consistent with the paper's other notations is the variant, and
+the basis says which spelling was used and that the other did not resolve.
+
 In States 1 to 3, RETURN means that state's notation is resolved. When the
 input holds a notation not yet resolved, go on to its state instead of
 returning; the run returns once, from State 6, after reconciling. A notation
@@ -1308,6 +1323,8 @@ Use the following fields of the provided structured input:
 - hgvs_c
 - hgvs_p
 - hgvs_g
+- other_names (the paper's other printed forms; see EVERY NOTATION THE PAPER
+  GIVES)
 
 Notation in these fields is sometimes wrong in a way the paper itself is not.
 It was read out of a PDF, and a text layer can declare the wrong character for a

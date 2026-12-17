@@ -376,6 +376,12 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
             href: isCaid(harmonized?.caid) ? clinGenUrl(harmonized.caid) : null,
             label: 'View in ClinGen Allele Registry',
           })}
+          {/* The paper's other printed forms of this variant: a second
+              spelling, an older name, another numbering. Harmonization tries
+              each, so a curator can see what it had to work from. */}
+          {(variant.other_names_evidence ?? []).map((block, i) => (
+            <IdentityRow key={`${block.value}-${i}`} label={i === 0 ? 'Also printed as' : ''} paper={block} />
+          ))}
           <div className="max-w-2xl pt-2">
             <RawFields
               fields={[
