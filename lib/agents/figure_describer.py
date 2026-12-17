@@ -136,6 +136,8 @@ Then describe:
 
 The caption printed below, when there is one, is the paper's legend for this figure, and the text printed around the figure may continue it. Read the meaning of marks from them -- an asterisk, a dot, a half-filled symbol, an arrow, a slash -- and say which individuals carry each mark and what the legend says it means. A mark the legend does not define is reported as undefined. The structure of the family comes from the image.
 
+When the legend gives a fill, a quadrant, a shading or a pattern a named clinical finding of its own (one pattern for one finding, another for a second), and not only "affected", add a section headed "Findings by symbol": the legend's key as printed, then one line per individual whose symbol carries any of those patterns, naming each finding their symbol shows in the legend's words. Say "cannot be told" for an individual whose pattern cannot be told apart from another at this resolution, and never guess between two. Leave the section out when the legend names no finding per pattern.
+
 IMPORTANT: List every visible individual, even if some details are unclear. Do not infer missing details."""
 
 # The pedigree prompt's own "not one after all" answer.

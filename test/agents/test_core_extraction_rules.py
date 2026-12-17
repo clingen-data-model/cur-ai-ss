@@ -822,3 +822,43 @@ def test_every_testing_method_is_defined():
     assert '<<TESTING_METHODS>>' not in prompt
     for method in TestingMethod:
         assert f'  - `{method.value}`: ' in prompt
+
+
+def test_a_finding_the_pedigree_legend_names_for_a_symbol_is_extracted_uncertain():
+    """Validation set, 2026-12: six of 196 papers draw findings into the
+    pedigree, the legend giving each fill or quadrant a named finding, and in
+    CLCN5 that drawing is the only place a relative's findings are given. The
+    prompt had ended "The pedigree figure is not a source of phenotypes", so
+    those individuals came back with none. A symbol's pattern is the least
+    reliable reading of a figure, so the finding is extracted uncertain and
+    flagged, and a plain filled symbol still names nothing."""
+    prompt = PATIENT_PHENOTYPE_LINKING_AGENT_INSTRUCTIONS
+    assert 'PEDIGREE SYMBOLS' in prompt
+    assert 'The pedigree figure is not a source of phenotypes' not in prompt
+    assert 'their own symbol in a pedigree whose legend names a finding' in prompt
+    assert 'Extract it with uncertain: true' in prompt
+    assert 'Raise one inferred flag naming the\n  findings taken this way' in prompt
+    # The text wins when it states the same finding.
+    assert 'that\n  statement is the source: extract it once' in prompt
+    # What a pedigree still never gives.
+    assert 'simply filled says the person is affected and names no finding' in prompt
+    assert 'names a\n  diagnosis, not a finding' in prompt
+    assert '"Cannot be told" yields nothing' in prompt
+    assert "never a relative's symbol" in prompt
+    assert (
+        "from this patient's pedigree symbol under a legend that names a finding"
+        in prompt
+    )
+
+
+def test_the_pedigree_description_lists_findings_by_symbol():
+    """The phenotype step reads the figure through its description, so the
+    description has to say which legend-named finding each symbol shows."""
+    from lib.agents.figure_describer import PEDIGREE_VISION_PROMPT
+
+    assert 'add a section headed "Findings by symbol"' in PEDIGREE_VISION_PROMPT
+    assert 'and not only "affected"' in PEDIGREE_VISION_PROMPT
+    assert 'never guess between two' in PEDIGREE_VISION_PROMPT
+    assert 'Leave the section out when the legend names no finding' in (
+        PEDIGREE_VISION_PROMPT
+    )
