@@ -1534,6 +1534,25 @@ Action
         numbering candidate, else State 4. With no residue to check against,
         return the result.
 
+        Renumbered protein. One failed projection is kept as a fallback:
+        the allele reached from the paper's own c. description whose
+        consequence is the paper's change at another residue number. It
+        qualifies only when the reference residue is the paper's AND one
+        more thing the paper states agrees: the new residue, the first new
+        residue of a frameshift, the distance from the changed residue to
+        the new stop, or the count of residues deleted or duplicated. The
+        paper then numbered the protein another way (a precursor, another
+        isoform, a miscount). A shared reference residue alone is chance one
+        time in twenty and does not qualify, and nor does a consequence
+        VariantValidator could not predict (p.?). Still try the other
+        transcripts and State 4 first: a transcript or record carrying the
+        paper's own residue number is the better answer. When they give
+        nothing, return this allele in place of nulls, with confidence low
+        and a mismatch flag that gives the paper's protein change, the
+        consequence found and what agreed.
+        An allele that resolved and does not qualify stays out of every
+        field; name it in the unresolved flag so a curator can check it.
+
             RETURN result with all fields populated.
             - NOTE: Even if allele_registry_resolver returns no match (None), still return with
               hgvs_c populated and other resolver fields set to None.
