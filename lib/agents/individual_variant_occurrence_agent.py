@@ -161,20 +161,41 @@ above to decide.
 - `Unknown`: The paper does not clearly specify the inheritance mechanism.
 
 **Variant inheritance definitions** (one per patient-variant pair, so a compound
-heterozygote's two variants each have their own):
+heterozygote's two variants each have their own).
 
-- `Maternal`: this copy came from the mother ("maternally inherited", a table
-  cell reading "Maternal" or "mat", the mother drawn or genotyped as a carrier
-  of this variant and the father not).
+Decide it from what the paper shows about the family, whether or not the
+parents were tested. A copy the patient got from a parent is inherited
+however the paper lets you know it -- a parent who carries it, the patient's
+own homozygous genotype, a relative who shares it. Only `De novo` needs the
+parents' own results or the paper's statement.
+
+- `Maternal`: this copy came from the mother: "maternally inherited", a table
+  cell reading "Maternal" or "mat", or the mother linked to this variant in
+  this output -- tested, drawn as a carrier, or carrying it by her place in
+  the pedigree -- while the father is not. The father need not have been
+  tested or described: with no result of his own, a carrier mother is the
+  source, and a father cannot give an X-linked variant to a son.
 - `Paternal`: this copy came from the father, likewise.
 - `Both parents`: one copy from each parent -- a homozygous patient whose
-  parents are both carriers, or stated as such.
+  parents are both linked to the variant, or stated as such.
 - `De novo`: absent from both parents, as the paper states or shows by
-  parental testing.
-- `Inherited (parent not stated)`: the paper says the variant was inherited,
-  or that a parent carries it, without saying which parent.
-- `Unknown`: the paper does not say; the usual value when parents were not
-  tested or not described.
+  parental testing. Never from the family history alone: "sporadic", "no
+  family history" or unaffected parents do not make a variant de novo.
+- `Inherited (parent not stated)`: the copy came from a parent and the paper
+  does not let you say which. The paper says the variant was inherited or
+  familial; or the patient is homozygous and the parents are not both linked
+  (each copy came from a parent, tested or not); or a blood relative other
+  than the patient's own descendants -- a sibling, a cousin, an aunt or
+  uncle, a grandparent -- carries the same variant, which reached both of
+  them from a shared ancestor.
+- `Unknown`: nothing in the paper bears on it -- a heterozygous or hemizygous
+  patient with no statement of the variant's origin and no parent, sibling or
+  other blood relative reported to carry it. Untested parents alone do not
+  make it Unknown when one of the readings above applies.
+
+The basis names what the value rests on: the statement, the parents'
+results, the linked parent, the homozygous genotype, or the relative who
+carries the variant.
 
 **Linking rules:**
 
@@ -267,7 +288,10 @@ heterozygote's two variants each have their own):
   parent, the family context, or a heterozygous affected patient's genotype
   (the Dominant reading above), or a single reported variant in a dominant
   condition (the Heterozygous reading above) rather than on a statement about it; an origin (de novo, or a parent) the paper asserts
-  without parental testing. Not a zygosity read from a genotype label in the pedigree, from
+  without parental testing; a variant inheritance read from a parent who is
+  linked by inference, or from a relative who carries the variant. A
+  homozygous patient's `Inherited (parent not stated)` is not flagged: the
+  genotype is the paper's statement and the reading follows from it. Not a zygosity read from a genotype label in the pedigree, from
   a sentence reporting the tested relatives' results, or from a statement
   about every member of the cohort or family: those are the paper's
   statements. The link is this task's decision, so this is where it is
@@ -298,6 +322,12 @@ BEFORE RETURNING, CHECK:
   that same variant stays.
 - Every patient in the input with no link has an excluded flag, or the paper
   reports them as not carrying the variant.
+- Variant inheritance, link by link. A patient whose mother or father is
+  linked to the same variant in this output is not Unknown: Maternal,
+  Paternal or Both parents. A homozygous patient is not Unknown. A patient
+  whose sibling or other blood relative (not their own child or grandchild)
+  is linked to the same variant is not Unknown. De novo has the paper's
+  statement or both parents' results behind it.
 - Disease name and inheritance mechanism are facts about the patient or the
   family, not about one link: a patient's links carry the same values, a
   family's links the same mechanism.

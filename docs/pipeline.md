@@ -56,6 +56,8 @@ Measured values and thresholds (since 2026-11-23). On dev, 482 of 11,644 HPO lin
 
 Links patients to their variants with inheritance info. Waits on Individual Extraction and Variant Extraction, not on demographics, which it never reads; segregation (evidence extraction, then the computed analysis) is the step that waits on the last per-patient demographics run, since it reads affected status (`TASK_SUCCESSORS` in `lib/tasks/models.py`)
 
+A variant's origin (`variant_inheritance`) is read from the family, whether or not the parents were tested (since 2026-12-17). Until then Unknown was "the usual value when parents were not tested or not described", and in the validation set the curators recorded "not de novo" where the tool had Unknown in 14 single-proband papers and three CLCN5 families: a homozygous variant, a dominant variant shared by relatives, or a mother the same run had linked as a carrier. Now a linked parent gives Maternal, Paternal or Both parents (the other parent's result is not needed); a homozygous patient, or one whose blood relative other than a descendant carries the variant, is `Inherited (parent not stated)`. The loosening runs one way: De novo still needs the paper's statement or both parents' results, never the family history. A reasoned origin is flagged inferred, except the homozygous one, which would flag every homozygous patient of a recessive cohort. Curators see only the De novo switch, so this changes the stored value and its basis, not the switch.
+
 ### Segregation
 
 The current flow, step by step, is in `docs/segregation.md`; this section records why it works that way.

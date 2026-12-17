@@ -355,6 +355,38 @@ def test_occurrence_prompt_links_a_parent_named_as_a_variants_origin():
     assert "depends on whether the paper reports that parent's own genotype" in (prompt)
 
 
+def test_occurrence_prompt_reads_a_variants_origin_from_the_family():
+    """Validation set, 2026-12: in 14 single-proband papers and three CLCN5
+    families the curators recorded "not de novo" and the tool Unknown, because
+    Unknown was "the usual value when parents were not tested or not
+    described". The origin was plain each time: a homozygous variant (FGF3,
+    HPCA, DGKE, CA2), a dominant variant shared by relatives (MYH6, DSPP,
+    NEFL), or a mother the same output linked as a carrier (CLCN5). Family
+    evidence decides it; only De novo needs the parents' results."""
+    prompt = INDIVIDUAL_VARIANT_OCCURRENCE_AGENT_INSTRUCTIONS
+    assert 'whether or not the\nparents were tested' in prompt
+    assert 'parents were not tested or not described' not in prompt
+    # A carrier parent settles it without the other parent's result.
+    assert 'The father need not have been\n  tested or described' in prompt
+    assert 'a father cannot give an X-linked variant to a son' in prompt
+    # Homozygous, or shared with a relative: inherited, parent not stated.
+    assert 'the patient is homozygous and the parents are not both linked' in prompt
+    assert "a blood relative other\n  than the patient's own descendants" in prompt
+    # The loosening runs one way: family history never makes a variant new.
+    assert 'unaffected parents do not make a variant de novo' in prompt
+    assert 'Untested parents alone do not\n  make it Unknown' in prompt
+    # Reasoned origins are flagged, except the homozygous one, which would
+    # put a flag on every homozygous patient of a recessive cohort.
+    assert 'a variant inheritance read from a parent who is\n  linked by inference' in (
+        prompt
+    )
+    assert (
+        "A\n  homozygous patient's `Inherited (parent not stated)` is not flagged"
+        in (prompt)
+    )
+    assert 'Variant inheritance, link by link' in prompt
+
+
 def test_occurrence_prompt_gives_a_labelled_person_the_familys_testing_method():
     """Paper 106 (CHST3): Figure 1 prints A/G under both parents of each
     family, with a trace and a digest lane under each, and the Methods say
