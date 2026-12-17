@@ -61,8 +61,13 @@ class TwinType(str, Enum):
 
 
 class AgeUnit(str, Enum):
+    # Ages counted from birth, in the unit the paper uses. Weeks since
+    # 2026-12-17: without it "11 weeks old" was stored as 11 Months. The
+    # columns are plain VARCHAR(6) with no CHECK, so a new member needs no
+    # migration. Never a gestational age, which counts from conception.
     Years = 'Years'
     Months = 'Months'
+    Weeks = 'Weeks'
     Days = 'Days'
 
 

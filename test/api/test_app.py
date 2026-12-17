@@ -40,6 +40,7 @@ from lib.models import (
 from lib.models.deletion_log import DeletionLogDB
 from lib.models.edit import EditDB
 from lib.models.figure import CaptionSource, FigureDescriptionDB
+from lib.models.patient import AgeUnit
 from lib.tasks import TaskCreateRequest
 from lib.tasks.agent_session import chat_session
 from lib.tasks.models import TaskStatus, TaskType
@@ -4629,6 +4630,28 @@ def test_patient_ancestry_round_trips_through_create_and_patch(
     )
     assert response.status_code == 200, response.text
     assert response.json()['ancestry'] is None
+
+
+def test_an_age_in_weeks_is_stored_and_read_back(client, db_session, seeded_paper):
+    """`AgeUnit.Weeks` was added without a migration, since the unit columns
+    are plain VARCHAR with no CHECK. A wrong enum value fails only when the
+    row is read, so read it back through the API and the ORM. PIGA IV-2,
+    "11 weeks", had been stored as 11 Months."""
+    family = db_session.query(FamilyDB).filter_by(paper_id=seeded_paper.id).first()
+    body = _patient_create_body(family.id, 'P-weeks') | {
+        'age_report': 11,
+        'age_report_unit': 'Weeks',
+    }
+    response = client.post(f'/papers/{seeded_paper.id}/individuals', json=body)
+    assert response.status_code == 200, response.text
+    created = response.json()
+    assert (created['age_report'], created['age_report_unit']) == (11, 'Weeks')
+
+    response = client.get(f'/papers/{seeded_paper.id}/individuals')
+    assert response.status_code == 200, response.text
+    db_session.expire_all()
+    row = db_session.get(PatientDB, created['id'])
+    assert row.age_report_unit is AgeUnit.Weeks
 
 
 def test_patient_onset_round_trips_through_create_and_patch(
