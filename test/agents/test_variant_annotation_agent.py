@@ -340,3 +340,259 @@ def test_vep_session_does_not_retry_a_read_timeout():
     finally:
         server.shutdown()
     assert len(hits) == 1
+
+
+# --- REVEL and AlphaMissense from dbNSFP ------------------------------------
+# Shapes are VEP's answers of 2026-12-17, cut down to the transcripts that
+# matter.
+
+
+def _protein_change(**tx: Any) -> list[dict]:
+    return [
+        {
+            'transcript_consequences': [
+                {
+                    'gene_symbol': 'GENE',
+                    'mane_select': 'NM_1.1',
+                    'transcript_id': 'ENST2',
+                    'impact': 'MODERATE',
+                    'consequence_terms': ['missense_variant'],
+                    'amino_acids': 'R/W',
+                    **tx,
+                }
+            ]
+        }
+    ]
+
+
+def _dbnsfp(**columns: str) -> list[dict]:
+    return _protein_change(
+        ensembl_transcriptid='ENST1,ENST2,ENST3', aaref='R', aaalt='W', **columns
+    )
+
+
+def test_start_codon_change_gets_revel_from_dbnsfp(monkeypatch):
+    """UROD c.3G>A: the REVEL plugin answers only for a missense consequence,
+    and dbNSFP has 0.676 for the change, on transcripts other than MANE."""
+    vep = _VepSession(
+        _protein_change(
+            consequence_terms=['start_lost'],
+            amino_acids='M/I',
+            ensembl_transcriptid='ENST1,ENST2,ENST3',
+            aaref='M',
+            aaalt='I',
+            revel_score='0.676,.,0.676',
+            alphamissense_score='.,.,.',
+        )
+    )
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    result = agent.vep_lookup(None, 'NC_000001.11:g.45012254G>A', None, 'GENE')
+    assert 'dbNSFP=REVEL_score' in vep.urls[0]
+    assert len(vep.urls) == 1
+    assert result.revel == 0.676
+    assert result.alphamissense_score is None
+    assert result.alphamissense_class is None
+
+
+def test_alphamissense_is_the_chosen_transcripts_own(monkeypatch):
+    """MASP1 c.1451G>A: the plugin has REVEL and no AlphaMissense; dbNSFP has
+    0.9977 on the MANE transcript and 0.9913 on another isoform."""
+    vep = _VepSession(
+        _dbnsfp(
+            revel=0.94,
+            revel_score='.,0.940,0.940',
+            alphamissense_score='.,0.9977,0.9913',
+        )
+    )
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    result = agent.vep_lookup(None, 'NC_000003.12:g.187236420C>T', None, 'GENE')
+    assert result.revel == 0.94
+    assert result.alphamissense_score == 0.9977
+    assert result.alphamissense_class == 'likely_pathogenic'
+
+
+def test_the_plugins_scores_win_over_dbnsfp(monkeypatch):
+    vep = _VepSession(
+        _dbnsfp(
+            revel=0.5,
+            alphamissense={'am_pathogenicity': 0.4, 'am_class': 'ambiguous'},
+            revel_score='0.9,0.9,0.9',
+            alphamissense_score='0.9,0.9,0.9',
+        )
+    )
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    result = agent.vep_lookup(None, 'NC_000001.11:g.100C>T', None, 'GENE')
+    assert result.revel == 0.5
+    assert result.alphamissense_score == 0.4
+    assert result.alphamissense_class == 'ambiguous'
+
+
+@pytest.mark.parametrize(
+    ('columns', 'revel', 'alphamissense'),
+    [
+        # REVEL is one score per substitution: another transcript's will do.
+        ({'revel_score': '0.957,.,.', 'alphamissense_score': '0.9,.,.'}, 0.957, None),
+        ({'revel_score': '.,.,.', 'alphamissense_score': '.,.,.'}, None, None),
+        # The row is another substitution at the position.
+        ({'revel_score': '0.9,0.9,0.9', 'aaalt': 'Q'}, None, None),
+        # A column that cannot be lined up with the transcripts.
+        ({'revel_score': '0.3', 'alphamissense_score': '0.2'}, 0.3, None),
+        ({}, None, None),
+    ],
+)
+def test_dbnsfp_scores(columns, revel, alphamissense):
+    tx = {
+        'transcript_id': 'ENST2',
+        'amino_acids': 'R/W',
+        'ensembl_transcriptid': 'ENST1,ENST2,ENST3',
+        'aaref': 'R',
+        'aaalt': 'W',
+    }
+    assert agent.dbnsfp_scores({**tx, **columns}) == (revel, alphamissense)
+
+
+@pytest.mark.parametrize(
+    ('score', 'name'),
+    [
+        (0.1, 'likely_benign'),
+        (0.34, 'ambiguous'),
+        (0.564, 'ambiguous'),
+        (0.7698, 'likely_pathogenic'),
+    ],
+)
+def test_alphamissense_class(score, name):
+    assert agent.alphamissense_class(score) == name
+
+
+# --- SpliceAI: the Lookup first, VEP's precomputed score behind it ----------
+
+_VEP_WITH_SPLICEAI = [
+    {
+        'transcript_consequences': [
+            {
+                'gene_symbol': 'AIFM1',
+                'mane_select': 'NM_004208.4',
+                'impact': 'MODERATE',
+                'consequence_terms': ['inframe_deletion'],
+                'spliceai': {
+                    'DS_AG': 0,
+                    'DS_AL': 0,
+                    'DS_DG': 0,
+                    'DS_DL': 0.01,
+                    'DP_DL': 3,
+                },
+            }
+        ]
+    }
+]
+_AIFM1 = 'X-130147492-CCTT-C'
+
+
+def _lookup_answer(ds_dl: str) -> dict:
+    return {
+        'scores': [
+            {'g_name': 'AIFM1', 't_priority': 'MS', 'DS_DL': ds_dl, 'DP_DL': -2},
+            {'g_name': 'OTHER', 't_priority': 'MS', 'DS_DL': '1.00', 'DP_DL': 9},
+        ]
+    }
+
+
+@pytest.fixture
+def lookup(monkeypatch):
+    """The SpliceAI Lookup answering in turn, with no pacing or waiting."""
+    session = _VepSession()
+    monkeypatch.setattr(agent, '_get_session_with_retries', lambda: session)
+    monkeypatch.setattr(agent.env, 'SPLICEAI_LOOKUP_MIN_INTERVAL_S', 0.0)
+    session.waits = []
+    monkeypatch.setattr(agent.time, 'sleep', session.waits.append)
+    return session
+
+
+def test_lookup_score_replaces_veps(monkeypatch, lookup):
+    """AIFM1 c.603_605del: VEP's precomputed set has about 0 for the deletion
+    and the model gives 0.99. The Lookup is asked at 500 bp for raw scores,
+    which is what the curators read on its page."""
+    monkeypatch.setattr(agent, '_vep_session', lambda: _VepSession(_VEP_WITH_SPLICEAI))
+    lookup.answers = [_lookup_answer('0.99')]
+    result = agent.vep_lookup(None, None, 'NM_004208.4:c.603_605del', 'AIFM1', _AIFM1)
+    assert result.spliceai.max_score == 0.99
+    assert result.spliceai.position == -2
+    assert result.spliceai.distance == 500
+    assert result.vep_consequence == 'inframe_deletion'
+    assert lookup.urls == [f'{agent.env.SPLICEAI_LOOKUP_URL}/spliceai/']
+
+
+def test_lookup_is_asked_at_500_bp_for_raw_scores(lookup):
+    asked: list[dict] = []
+    get = lookup.get
+    lookup.get = lambda url, **kw: (asked.append(kw['params']), get(url))[1]
+    lookup.answers = [_lookup_answer('0.2')]
+    agent.spliceai_lookup(_AIFM1, 'AIFM1')
+    assert asked == [
+        {'hg': 38, 'variant': f'chr{_AIFM1}', 'distance': 500, 'mask': 0, 'bc': 'basic'}
+    ]
+
+
+def test_veps_score_stays_when_the_lookup_does_not_answer(monkeypatch, lookup):
+    monkeypatch.setattr(agent, '_vep_session', lambda: _VepSession(_VEP_WITH_SPLICEAI))
+    lookup.answers = [requests.exceptions.ConnectionError('down')]
+    result = agent.vep_lookup(None, None, 'NM_004208.4:c.603_605del', 'AIFM1', _AIFM1)
+    assert result.spliceai.max_score == 0.01
+    assert result.spliceai.distance == 50
+
+
+def test_lookup_is_asked_when_vep_fails(monkeypatch, lookup):
+    vep = _VepSession(requests.exceptions.ConnectionError('503'))
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    lookup.answers = [_lookup_answer('0.99')]
+    result = agent.vep_lookup(None, None, 'NM_004208.4:c.603_605del', 'AIFM1', _AIFM1)
+    assert result.spliceai.max_score == 0.99
+    assert result.exon is None
+
+
+def test_variant_without_coordinates_is_not_looked_up(monkeypatch, lookup):
+    monkeypatch.setattr(agent, '_vep_session', lambda: _VepSession(_VEP_WITH_SPLICEAI))
+    result = agent.vep_lookup(None, None, 'NM_004208.4:c.603_605del', 'AIFM1')
+    assert lookup.urls == []
+    assert result.spliceai.distance == 50
+
+
+def test_deletion_too_long_for_vep_is_still_looked_up(monkeypatch, lookup):
+    """300 bp: over VEP's precomputed set, within twice the Lookup's distance."""
+    vep = _VepSession(_VEP_ANSWER)
+    monkeypatch.setattr(agent, '_vep_session', lambda: vep)
+    lookup.answers = [{'scores': [{'g_name': 'IFT74', 'DS_AL': '0.4', 'DP_AL': 7}]}]
+    coordinates = '9-27040564-' + 'A' * 301 + '-A'
+    result = agent.vep_lookup(
+        None, None, 'NM_025103.4:c.1_300del', 'IFT74', coordinates
+    )
+    assert 'SpliceAI' not in vep.urls[0]
+    assert result.spliceai.max_score == 0.4
+
+
+def test_rate_limited_lookup_waits_and_asks_again(lookup):
+    lookup.answers = [{'error': 'Rate limit reached'}, _lookup_answer('0.3')]
+    result = agent.spliceai_lookup(_AIFM1, 'AIFM1')
+    assert result.max_score == 0.3
+    assert lookup.waits == [agent.SPLICEAI_LOOKUP_RATE_WAIT_S]
+
+
+def test_lookup_that_keeps_refusing_gives_up(lookup):
+    lookup.answers = [{'error': 'Rate limit reached'}] * 3
+    assert agent.spliceai_lookup(_AIFM1, 'AIFM1') is None
+    assert len(lookup.urls) == agent.SPLICEAI_LOOKUP_ATTEMPTS
+
+
+def test_lookup_error_about_the_variant_is_not_retried(lookup):
+    lookup.answers = [{'error': 'Unable to parse variant'}]
+    assert agent.spliceai_lookup(_AIFM1, 'AIFM1') is None
+    assert lookup.waits == []
+
+
+def test_lookup_calls_are_spaced(monkeypatch, lookup):
+    monkeypatch.setattr(agent.env, 'SPLICEAI_LOOKUP_MIN_INTERVAL_S', 10.0)
+    monkeypatch.setattr(agent, '_lookup_last_call', agent.time.monotonic())
+    lookup.answers = [_lookup_answer('0.3')]
+    agent.spliceai_lookup(_AIFM1, 'AIFM1')
+    assert len(lookup.waits) == 1
+    assert 9 < lookup.waits[0] <= 10
