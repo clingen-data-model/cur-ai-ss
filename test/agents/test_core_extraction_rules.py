@@ -759,7 +759,7 @@ def test_segregation_prompt_counts_only_genotyped_members_per_the_sop():
     siblings; a published LOD skips the size minimums (SOP v12)."""
     seg = SEGREGATION_ANALYSIS_COMPUTED_AGENT_INSTRUCTIONS
     assert 'affected relative counts only once tested' in seg
-    assert 'An obligate\n     carrier counts whatever their phenotype' in seg
+    assert 'An obligate carrier counts whatever their phenotype' in seg
     assert 'The proband is included.' in seg
     assert 'A sibling with "no result" is not counted' in seg
     assert 'A published LOD is not held to the\n     size minimums.' in seg
@@ -822,3 +822,80 @@ def test_every_testing_method_is_defined():
     assert '<<TESTING_METHODS>>' not in prompt
     for method in TestingMethod:
         assert f'  - `{method.value}`: ' in prompt
+
+
+def test_segregation_prompt_traces_obligate_carriers_along_the_whole_line():
+    """Validation set, 2026-12, CLCN5 (dev paper 193, X-linked). The carrier
+    females were extracted and linked, and the pedigree description gave every
+    parent, but the count left them out: in family 9/95 the mothers of three
+    affected cousins and their shared mother ("not obligate carriers by the
+    pedigree test"), in 10/92 a woman whose sons and mother were all counted
+    ("her own parentage as a link in the carrier line is not established").
+    The rule named only a parent on one side and a child on the other, and
+    the patient list the agent leaned on names nobody's parents."""
+    prompt = SEGREGATION_ANALYSIS_COMPUTED_AGENT_INSTRUCTIONS
+    assert (
+        'on the line of descent that joins\n     two people known to carry it' in prompt
+    )
+    # Phenotype and genotype do not rule anyone out.
+    assert (
+        '"untested\n     carrier" and "no result" people are exactly who this is for'
+        in prompt
+    )
+    # Parentage comes from the pedigree, not the list.
+    assert 'Find them from the pedigree, not from the patient list' in prompt
+    assert 'lists\n     them under Relationships' in prompt
+    # The whole line, traced between every two tested carriers.
+    assert 'for every two tested\n     carriers (the proband is one)' in prompt
+    assert (
+        'every person on\n     that line between them is an obligate carrier' in prompt
+    )
+    assert (
+        'A person is one segregation however many reasons there are to count' in prompt
+    )
+    # X-linked: through the mother.
+    assert 'a son does not get his X from his father' in prompt
+    assert 'when nothing says which\n     parent, neither is counted' in prompt
+    assert "one of\n     the couple's own children on the line is a son" in prompt
+    assert 'the line you traced and where it failed' in prompt
+
+
+def test_segregation_prompt_sets_one_carrier_aside_when_no_proband_is_marked():
+    """The SOP counts affected relatives minus the proband. Of 11 dominant or
+    X-linked families on dev with no proband marked (2026-12-17), 3 counted
+    every tested affected carrier as a segregation, one too many: CLCN5
+    families 9/95 (5 tested males, 5 segregations) and 10/92 among them."""
+    prompt = SEGREGATION_ANALYSIS_COMPUTED_AGENT_INSTRUCTIONS
+    assert (
+        'When no patient is marked as the proband, the family still has an index\ncase'
+        in prompt
+    )
+    assert (
+        'one affected tested carrier stands as the proband and is not counted\nas a segregation'
+        in prompt
+    )
+    assert 'Never count every affected tested carrier as a segregation' in prompt
+
+
+def test_a_recorded_obligate_carrier_is_counted_or_checked_by_who_recorded_it():
+    """A curator's switch is a decision and is counted; the demographics
+    step's is a reading the count checks against the pedigree, since its
+    older values came from "parent of affected child"."""
+    prompt = SEGREGATION_ANALYSIS_COMPUTED_AGENT_INSTRUCTIONS
+    assert '- "curator": a curator set it. That is a decision: count them' in prompt
+    assert 'raise an inferred flag saying so' in prompt
+    assert (
+        'Treat it as a pointer to someone worth tracing, not as\n         the answer'
+        in prompt
+    )
+    assert '- null: nobody recorded it. Your trace alone decides' in prompt
+
+    demographics = INDIVIDUAL_DEMOGRAPHICS_AGENT_INSTRUCTIONS
+    assert 'parent of affected child' not in demographics
+    assert (
+        'on the line of descent\n    that joins two people who carry it' in demographics
+    )
+    assert (
+        'Not True for the parent of a single affected child of a dominant'
+        in demographics
+    )

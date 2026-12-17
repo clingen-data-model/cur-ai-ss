@@ -1290,6 +1290,24 @@ def segregation_genotype(
     return genotype
 
 
+def obligate_carrier_claim(patient: PatientDB) -> str | None:
+    """Who recorded this patient as an obligate carrier, for the segregation
+    count: 'curator' when the switch carries a curator's edit note, 'extraction'
+    when the demographics step set it, None when it is off.
+
+    Until 2026-12-17 the switch never reached the count, so a curator who
+    turned it on changed nothing: on dev 26 people carried it in dominant or
+    X-linked families and the count treated 2 of them as obligate carriers.
+    The two sources are told apart because a curator's is a decision and the
+    step's is a reading the count checks against the pedigree (its older
+    values came from a looser definition, "parent of affected child").
+    """
+    if not patient.is_obligate_carrier:
+        return None
+    evidence = patient.is_obligate_carrier_evidence or {}
+    return 'curator' if evidence.get('human_edit_note') else 'extraction'
+
+
 async def handle_segregation_analysis_computed(task_id: int) -> None:
     """Compute segregation analysis metrics for a specific family using ClinGen methodology."""
     family_id: int | None = None
@@ -1371,6 +1389,7 @@ async def handle_segregation_analysis_computed(task_id: int) -> None:
                     'proband_status': p.proband_status,
                     'relationship_to_proband': p.relationship_to_proband,
                     'sex': p.sex,
+                    'obligate_carrier': obligate_carrier_claim(p),
                     'genotype': segregation_genotype(
                         [vl for vl in variant_links if vl.patient_id == p.id],
                         basis.variant_ids,
