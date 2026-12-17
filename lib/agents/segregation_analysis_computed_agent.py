@@ -468,7 +468,8 @@ Task: Compute segregation analysis metrics for a family using ClinGen LOD score 
 
 INPUT (the paper text above, and this family's data from the database):
 1. Family structure (family identifier, patients with their affected/proband status, relationships,
-   and each patient's genotype for each segregating variant -- see GENOTYPES), plus
+   each patient's genotype for each segregating variant -- see GENOTYPES -- and whether
+   someone recorded them as an obligate carrier), plus
    segregating_variant_ids, sequencing_methods (the testing methods that set the
    methodology, and their source) and paper_inheritance_mode (the mode recorded
    for the paper's gene-disease relationship, or null)
@@ -545,16 +546,61 @@ inferred for another is a tested carrier of the first only. A link to any
 variant not in segregating_variant_ids never counts. The proband is the
 index case and is counted as a tested carrier of their own variants whatever
 their links show.
+When no patient is marked as the proband, the family still has an index
+case: one affected tested carrier stands as the proband and is not counted
+as a segregation, exactly as a marked proband would not be. Take the one
+the paper presents first or describes most fully, and name them in the
+basis. Never count every affected tested carrier as a segregation.
 
 1. **Count segregations (Dominant / X-linked)**:
    - Count every affected person other than the proband who is a "tested
      carrier" of a segregating variant.
    - Add each obligate carrier: a person who must carry the variant because
-     of where they sit in the pedigree -- between two carriers in a line of
-     descent (a parent with the variant and a child with the variant; a
-     sibling with the variant and a child with the variant). An obligate
-     carrier counts whatever their phenotype and whether or not they were
-     tested. Name in the basis the carriers on either side of them.
+     of where they sit in the pedigree -- on the line of descent that joins
+     two people known to carry it (a parent with the variant and a child
+     with the variant; a sibling with the variant and a child with the
+     variant). An obligate carrier counts whatever their phenotype, their
+     affected_status (Unknown included) and their genotype: "untested
+     carrier" and "no result" people are exactly who this is for. Name in
+     the basis the carriers on either side of them.
+     Find them from the pedigree, not from the patient list, which does not
+     say who anyone's parents are. The pedigree's figure description lists
+     them under Relationships ("I.1 x I.2 are the parents of II.2, II.4");
+     the text's kinship words give the rest. Then, for every two tested
+     carriers (the proband is one), trace the line of descent that joins
+     them -- up from each to the ancestors they share -- and every person on
+     that line between them is an obligate carrier. The line can be several
+     people long, and each of them counts: the mothers of two affected
+     cousins, and the grandmother the mothers share. Do not
+     stop at the first relative: a woman is not ruled out because her own
+     mother is only an inferred carrier, when the line through both of them
+     ends at a tested carrier on each side.
+     When two tested carriers are joined through a couple (full siblings and
+     their descendants), the variant came through one parent of the couple.
+     X-linked: a son does not get his X from his father, and a man who
+     carried it would be affected, so the line runs through the mother, and
+     she is an obligate carrier, whenever the father is unaffected or one of
+     the couple's own children on the line is a son. (When the father is
+     affected and the line runs only through his daughters, it runs through
+     him: affected father, above.) Otherwise, when nothing says which
+     parent, neither is counted.
+     Go through every female between affected males this way before
+     returning: in an X-linked family they are most of the count.
+     Each patient's "obligate_carrier" says whether someone has already
+     recorded them as one:
+       - "curator": a curator set it. That is a decision: count them as an
+         obligate carrier, and say in the basis that a curator recorded it.
+         If your own trace finds no line through them, still count them and
+         raise an inferred flag saying so.
+       - "extraction": an earlier step read it from the paper or the
+         pedigree. Treat it as a pointer to someone worth tracing, not as
+         the answer: count them when your trace puts them on a line between
+         two carriers, or when the paper itself calls them an obligate
+         carrier. Otherwise leave them out and say why.
+       - null: nobody recorded it. Your trace alone decides.
+     A person is one segregation however many reasons there are to count
+     them: an obligate carrier who is also an affected tested carrier, or
+     the proband, is not counted twice.
    - An "untested carrier" who is not an obligate carrier by that test is
      not counted, and neither is any affected person with "no result": an
      affected relative counts only once tested.
@@ -580,7 +626,8 @@ their links show.
    **Recessive**: segregation_count is affected_count - 1.
 
    Name in the basis every person counted and every affected person left
-   out, with the reason.
+   out, with the reason, and for each linked relative left out as not an
+   obligate carrier, the line you traced and where it failed.
 
 2. **Count affected and unaffected**:
 

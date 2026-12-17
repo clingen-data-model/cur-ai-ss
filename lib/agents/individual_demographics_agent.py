@@ -150,10 +150,18 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
     not Affected unless the paper says so about them or their cohort.
 
 - is_obligate_carrier (EvidenceBlock[bool]):
-  - True: individual is inferred to carry the variant by virtue of their pedigree position alone
-    (e.g., parent of affected child, sibling of affected individual with affected parent).
+  - True: the individual must carry the variant because of where they sit in
+    the pedigree, without having been tested: they are on the line of descent
+    that joins two people who carry it (a parent with the variant and a child
+    with the variant; a sibling with the variant and a child with the
+    variant; the mother of two affected sons in an X-linked family), or the
+    paper calls them an obligate carrier. Each parent of a child homozygous
+    for a recessive variant is one too.
+    Not True for the parent of a single affected child of a dominant or
+    X-linked condition (the variant may be new in the child), nor for one of
+    two parents when nothing says which of them passed it on.
     Do NOT mark as True if genotyping confirms the variant; only for pedigree-inferred carriers.
-  - False: not an obligate carrier (either directly genotyped, affected, or not in obligate position).
+  - False: not an obligate carrier (either directly genotyped, or not in an obligate position).
   - Use the pedigree description (cite its figure anchor) and explicit carrier
     statements in text as evidence.
 

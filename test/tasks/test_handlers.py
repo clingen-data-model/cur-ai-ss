@@ -901,3 +901,31 @@ async def test_pdf_parsing_trims_the_heap_when_the_parse_fails(
         await handlers.handle_pdf_parsing(task.id)
 
     assert trimmed == [True]
+
+
+def test_the_obligate_carrier_switch_reaches_the_segregation_count():
+    """Until 2026-12-17 the segregation step was never given the switch, so a
+    curator who turned it on changed nothing. It is passed with who set it:
+    a curator's edit carries a note in the stored evidence, the demographics
+    step's does not."""
+    from types import SimpleNamespace
+
+    from lib.tasks.handlers import obligate_carrier_claim
+
+    def patient(value, evidence):
+        return SimpleNamespace(
+            is_obligate_carrier=value, is_obligate_carrier_evidence=evidence
+        )
+
+    assert obligate_carrier_claim(patient(False, {'value': False})) is None
+    assert obligate_carrier_claim(patient(None, None)) is None
+    assert obligate_carrier_claim(patient(True, {'value': True})) == 'extraction'
+    assert obligate_carrier_claim(patient(True, None)) == 'extraction'
+    assert (
+        obligate_carrier_claim(
+            patient(
+                True, {'value': True, 'human_edit_note': 'mother of III-1 and III-4'}
+            )
+        )
+        == 'curator'
+    )

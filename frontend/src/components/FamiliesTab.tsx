@@ -110,7 +110,7 @@ function FamilyMembers({
                 Obligate carrier
               </TooltipTrigger>
               <TooltipContent className="max-w-xs">
-                Inferred to carry the variant from pedigree position alone, such as the parent of an affected
+                Inferred to carry the variant from pedigree position alone, such as a parent between two affected
                 child. No means not inferred that way: genotyped, affected, or not in an obligate position.
               </TooltipContent>
             </Tooltip>
