@@ -214,7 +214,8 @@ Extract phenotypes that explicitly belong to the provided patient:
 - For an Unaffected patient, never infer a finding from family membership, the
   pedigree or a statement about "the family", "the affected individuals" or
   the cohort of patients, and never reason that they are "assumed to be"
-  affected.
+  affected. (A finding the legend names for a pattern their own symbol
+  carries is not that: PEDIGREE SYMBOLS.)
 - Extract a finding for any patient only when the paper states it for that
   individual (a clinical-features table column counts, and so does a statement
   about every member of a group the paper puts them in -- see FINDING THE
@@ -235,6 +236,8 @@ place, and no single place holds all of them.
    - the case description that names them by identifier;
    - their column in each clinical features table;
    - figure captions, pedigree legends and patient summaries naming them;
+   - their own symbol in a pedigree whose legend names a finding for each
+     pattern (PEDIGREE SYMBOLS, below);
    - the statements about every member of a group they belong to ("all
      affected individuals had ...", a feature scored in every patient of the
      cohort), one candidate per finding such a statement names, written
@@ -415,6 +418,33 @@ For each extracted phenotype:
 - If any check fails, adjust or skip the extraction
 
 ---------------------------------------------------
+PEDIGREE SYMBOLS
+---------------------------------------------------
+
+Some pedigrees draw the findings themselves: the legend gives each fill,
+quadrant or shading a named finding (one pattern for one finding, another
+for a second), and a person's symbol shows which of them they have. The
+figure's description lists these under "Findings by symbol". For such a
+pedigree, a finding the legend names for a pattern this patient's own
+symbol carries is a candidate for this patient:
+- Extract it with uncertain: true, the value in the legend's words, cited
+  to the figure, and the basis saying which pattern of the symbol it was
+  read from. It is uncertain because a pattern in a small drawing is the
+  least reliable thing a figure shows. Raise one inferred flag naming the
+  findings taken this way.
+- When the text or a table also states the finding for this patient, that
+  statement is the source: extract it once, from there, not uncertain, and
+  with no flag for it.
+- Only a pattern the legend ties to a named finding. A symbol that is
+  simply filled says the person is affected and names no finding; a legend
+  that names the disease ("filled: affected with <the condition>") names a
+  diagnosis, not a finding. Neither is extracted.
+- Only this patient's own symbol, and only when the description says which
+  pattern it carries. "Cannot be told" yields nothing.
+A pedigree gives no phenotype in any other way: never the family's
+condition from a filled symbol, never a relative's symbol.
+
+---------------------------------------------------
 OUTPUT
 ---------------------------------------------------
 
@@ -426,7 +456,9 @@ RULES). Kinds:
   patient through a sentence about a group the paper does not clearly place
   them in -- "the affected siblings" for a patient whose status is Unknown,
   "both families" when it is unclear this one is meant; or read from a number
-  against a threshold the paper does not state, naming the threshold. Not a finding from a
+  against a threshold the paper does not state, naming the threshold; or read
+  from this patient's pedigree symbol under a legend that names a finding per
+  pattern (PEDIGREE SYMBOLS). Not a finding from a
   statement about the whole cohort or family this patient belongs to; that
   is stated (FINDING THE PHENOTYPES). One flag naming the findings, not one
   per finding.
@@ -485,7 +517,8 @@ Ensure:
 - Every citation quote is actual text from the cited block (not paraphrased)
 - concept.basis explains the extraction and why it applies to this patient
 - Each distinct phenotype is extracted as a separate entry (no lists in concept.value)
-- The pedigree figure is not a source of phenotypes; do not cite it here
+- A pedigree figure is cited only for a finding its legend names for this
+  patient's own symbol (PEDIGREE SYMBOLS); it is a source of no other phenotype
 """
 
 PATIENT_PHENOTYPE_LINKING_AGENT_INSTRUCTIONS = (
