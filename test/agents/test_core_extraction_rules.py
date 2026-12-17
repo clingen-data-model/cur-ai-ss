@@ -694,7 +694,7 @@ def test_testing_methods_are_dna_tests_checked_patient_by_patient():
     before returning."""
     prompt = INDIVIDUAL_VARIANT_OCCURRENCE_AGENT_INSTRUCTIONS
     assert "Only a test of this patient's DNA is a testing method" in prompt
-    assert 'screened for or mapped the variant' in prompt
+    assert 'screened for the variant, or mapped the locus it lies in' in prompt
     assert (
         'PCR that only amplifies DNA for sequencing is part of the sequencing' in prompt
     )
@@ -822,3 +822,42 @@ def test_every_testing_method_is_defined():
     assert '<<TESTING_METHODS>>' not in prompt
     for method in TestingMethod:
         assert f'  - `{method.value}`: ' in prompt
+
+
+def test_a_mapped_family_carries_the_mapping_method():
+    """Six probands of the validation set (MYH6, FLT4, ALX3, OPTN, AIFM1,
+    DNAAF1; dev papers 130, 175, 108, 156, 110/149, 169) were stored with the
+    sequencing alone although the paper found the gene by linkage,
+    homozygosity mapping or a SNP-array scan. The prompt asked how the
+    variant was found, and mapping never finds a variant; with two slots the
+    methods that read it took both. Segregation scores a mapped family on
+    the all-genes-in-region row, so the omission can cost points."""
+    from lib.agents.individual_variant_occurrence_agent import (
+        INSTRUCTIONS,
+        TESTING_METHOD_DEFINITIONS,
+    )
+    from lib.models.patient_variant_occurrences import TestingMethod
+
+    assert 'Mapping is the one method that never reads the variant' in INSTRUCTIONS
+    assert (
+        'the proband and every member with a reported result carry the' in INSTRUCTIONS
+    )
+    assert (
+        'Mapping done in other\n  families of the paper gives this patient nothing'
+        in INSTRUCTIONS
+    )
+    assert (
+        'keep in this order: the mapping method; the\n  method that found the variant in this patient'
+        in INSTRUCTIONS
+    )
+    assert '- Mapping, family by family.' in INSTRUCTIONS
+    # A SNP array read for mapping is not a copy-number array, which would
+    # score on the exome and genome row.
+    assert 'a SNP array' in TESTING_METHOD_DEFINITIONS[TestingMethod.linkage_analysis]
+    assert (
+        'a SNP array' in TESTING_METHOD_DEFINITIONS[TestingMethod.homozygosity_mapping]
+    )
+    assert (
+        'an array read to map a locus'
+        in TESTING_METHOD_DEFINITIONS[TestingMethod.chromosomal_microarray]
+    )
