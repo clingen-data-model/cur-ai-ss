@@ -901,3 +901,31 @@ async def test_pdf_parsing_trims_the_heap_when_the_parse_fails(
         await handlers.handle_pdf_parsing(task.id)
 
     assert trimmed == [True]
+
+
+def test_harmonization_is_given_the_pmid_unless_the_lookup_is_off(monkeypatch):
+    """Harmonization's last resort is the ClinVar records that cite the paper
+    (State 4B), which needs the PMID. A validation run scored against ClinVar
+    switches it off, and then the agent is not given the PMID at all."""
+    from types import SimpleNamespace
+
+    from lib.core.environment import env
+    from lib.models.variant import Variant
+    from lib.tasks.handlers import harmonization_input
+
+    row = SimpleNamespace(**{f: None for f in Variant.model_fields})
+    row.hgvs_c = 'c.914-5T>A'
+    gene = SimpleNamespace(symbol='TSEN2')
+
+    given = harmonization_input(SimpleNamespace(gene=gene, pmid='34964109'), row)
+    assert given['gene_symbol'] == 'TSEN2'
+    assert given['hgvs_c'] == 'c.914-5T>A'
+    assert given['pmid'] == '34964109'
+
+    # A paper uploaded without a PMID has nothing to search by.
+    assert 'pmid' not in harmonization_input(SimpleNamespace(gene=gene, pmid=None), row)
+
+    monkeypatch.setattr(env, 'HARMONIZATION_CLINVAR_BY_PMID', False)
+    assert 'pmid' not in harmonization_input(
+        SimpleNamespace(gene=gene, pmid='34964109'), row
+    )
