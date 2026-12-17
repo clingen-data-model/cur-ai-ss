@@ -607,3 +607,24 @@ def test_an_intron_name_is_written_as_a_c_description_in_state_3():
     assert 'do not try\n    its neighbours' in state_3
     assert 'does not hold it\n    back' in state_3
     assert harmonization.intron_boundaries in harmonization.agent.tools
+
+
+def test_a_resolved_allele_whose_protein_is_only_renumbered_is_kept_flagged():
+    """PPP1CB c.909dupA (paper 173) resolved to p.Tyr304IlefsTer19 and the
+    paper prints p.Tyr450Ilefs*92; PCNT c.2346insC (paper 179) resolved to
+    p.Gln783ProfsTer8 and the paper prints p.Gln789fsTer796. Both alleles
+    were found and then returned as nulls on the residue number. KCNQ4
+    c.664_681del18 (paper 135, another reference residue) and LPIN2 c.1456del
+    (paper 176, predicted p.?) have nothing that tells them from a fit on a
+    wrong transcript and stay unresolved, named in the flag."""
+    rules = VARIANT_HARMONIZATION_AGENT_INSTRUCTIONS
+    assert 'Renumbered protein. One failed projection is kept as a fallback' in rules
+    assert "the reference residue is the paper's AND one\n        more thing" in rules
+    assert (
+        'A shared reference residue alone is chance one\n        time in twenty'
+        in rules
+    )
+    assert 'VariantValidator could not predict (p.?)' in rules
+    assert 'Still try the other\n        transcripts and State 4 first' in rules
+    assert 'return this allele in place of nulls, with confidence low' in rules
+    assert 'name it in the unresolved flag so a curator can check it' in rules
