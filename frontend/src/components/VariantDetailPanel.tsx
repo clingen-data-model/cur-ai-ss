@@ -38,7 +38,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { VariantLabel } from '@/components/VariantLabel'
 import { ScopedRerunButton } from '@/components/ScopedRerunButton'
-import { VARIANT_TYPE_OPTIONS } from '@/lib/variantType'
+import { VARIANT_TYPE_OPTIONS, typeDiffersFromConsequence } from '@/lib/variantType'
 import {
   type ExternalLink,
   clinGenUrl,
@@ -401,6 +401,15 @@ export function VariantDetailPanel({ paperId, variant }: { paperId: number; vari
               save({ variant_type: value, variant_type_human_edit_note: note })
             }
           />
+          {typeDiffersFromConsequence(variant.variant_type, annotated?.vep_consequence) && (
+            <p className="flex items-start gap-1 pb-2 text-xs text-amber-700 dark:text-amber-400">
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                VEP gives the harmonized variant a different consequence: {humanize(annotated?.vep_consequence)}. Check
+                the type, and that the harmonized variant is the paper&apos;s.
+              </span>
+            </p>
+          )}
           <EditableSwitchRow
             label="Functional Evidence Present"
             value={variant.functional_evidence}
