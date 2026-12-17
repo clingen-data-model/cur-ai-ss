@@ -14,17 +14,28 @@ FLAG_RULES = """FLAGS -- decisions a curator should see:
   including it would change a count curators score before review (an extra
   proband, members of a cohort the target gene does not cover), and flag
   that.
-- Fill a field you can name the value for. Every extracted value is a
-  suggestion until a curator confirms it, so a value left in the basis of an
-  empty field is a suggestion the curator has to find and retype. Where your
-  task says a field is "filled when you can name it", a value the paper does
-  not state in so many words but lets you name -- one value, which the paper
-  ties to this person, variant or link -- goes in the field, with the basis
-  saying what it was read from, and an inferred flag. When two values could
-  each be meant, fill the one the paper supports better and name the other
-  in the flag. Not a range, an estimate, or a fact about someone else: a
-  value you cannot name stays Unknown or null. A field your task does not
-  mark this way follows its own rule.
+- Name the value. Every extracted value is a suggestion until a curator
+  confirms it, so a value written into the basis of an Unknown or empty
+  field is a suggestion the curator has to find and retype. If your basis
+  for a field would name a value for it, that value goes in the field:
+  what the paper lets you read for this person, variant or link without
+  stating it in so many words -- an age from a dated event, a value that
+  follows from two things the paper says, a fact the paper shows for the
+  row in a figure or a table without a sentence about it. The basis
+  says what it was read from, and the field gets an inferred flag. When two
+  values could each be meant, fill the one the paper supports better and
+  name the other in the flag.
+  Unknown, null or an empty list is for a field the paper gives you nothing
+  to name a value from. It is also the answer when what you have is not one
+  value for this row: a range or an estimate ("in her thirties"), a fact
+  about someone else or about a group the paper does not place them in, or
+  a reading your task rules out by name ("a genotype alone is not a report
+  of the condition"). Those limits hold; everything short of them is filled.
+  An identifier, coordinate, accession or ontology term is never named this
+  way: it comes from the paper's own print or from the lookup that returned
+  it, since a wrong one attaches another variant's or term's data.
+  Before returning, read each Unknown and empty field's basis: if it names a
+  value, move the value into the field and flag it.
 - Every value you return carries its basis. A flag is for what that
   basis cannot carry: a decision about something that is not in your
   output, or a call the paper itself leaves open. Raise one only when a
@@ -64,11 +75,9 @@ FLAG_RULES = """FLAGS -- decisions a curator should see:
 - Never flag:
   - a field the paper does not state. Unknown, null or an empty list already
     says that, and "X not stated" is not a decision.
-  - a value a rule here required: Unknown under a no-inference rule, a default
-    the rules name, a choice a rule makes for you when the paper gives no
-    basis. If the paper implies a value the rule withholds, put the implied
-    value in that field's basis, not in a flag. (A field filled when you can
-    name it is not withheld: the value goes in the field, flagged, as above.)
+  - a value a rule here required: Unknown where your task rules a reading
+    out by name, a default the rules name, a choice a rule makes for you
+    when the paper gives no basis.
   - a result that is as good as the inputs allow: a broader ontology term when
     nothing closer exists, a transcript picked by the canonical rule when the
     paper named none, a preferred name that differs from the paper's wording.

@@ -45,8 +45,8 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
       quote. A diamond, or a symbol the description reads as sex unknown,
       is Unknown;
     - a sex-specific word for the person in the text: mother, father, sister,
-      brother, son, daughter, girl, boy, woman, man, and "paternal"/"maternal"
-      for the parent they name ("her brother" states Male for the brother;
+      brother, son, daughter, girl, boy, woman, man, a pronoun used for them
+      (he, she, his, her), and "paternal"/"maternal" for the parent they name ("her brother" states Male for the brother;
       "his mother" states Female for the mother);
     - a plain statement ("a 26-year-old male"), about the person or about
       every member of a group the paper puts them in ("all affected
@@ -71,8 +71,7 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
   - A patient the paper gives at two ages (examined at 4, seen again at 9) is
     reported at the later one: age_report is the oldest age the paper gives
     for them, and a younger age is an earlier examination, named in the basis.
-  - age_onset is filled when you can name it (the rule is in FLAGS). When
-    the paper gives no onset in so many words, the onset is the youngest age
+  - When the paper gives no onset in so many words, the onset is the youngest age
     at which it reports a feature of the condition for this patient -- a
     first symptom, an abnormal finding, a surgery or treatment for it ("skin
     cancers were excised from the age of 26" is an onset at 26) -- with an
@@ -99,9 +98,9 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
     Congenital, "prenatal" or "in utero" Antenatal, "infantile-onset"
     Infantile, "adult-onset" Adult. Unknown when the paper gives neither.
     Cite the same block as age_onset.
-    Filled when you can name it, like age_onset: a category that follows
-    from an age_onset you filled that way, or from a feature present at
-    birth, is flagged with it -- one flag for the two fields.
+    A category that follows from an age_onset you read from a dated
+    feature, or from a feature present at birth, is flagged with it -- one
+    flag for the two fields.
 
 - country_of_origin (EvidenceBlock[enum of valid country names]):
   - Extract from geographic references: a statement about the patient, their
@@ -225,20 +224,23 @@ a stated value:
 
 Guidelines:
 
-1. Extract only stated information. Do NOT infer. A value the paper implies
-   but does not state (an age from "in her thirties", a country from a surname
-   or a study site, an affected status from a genotype) stays Unknown or None;
-   say the implied value in that field's basis. That is the rule working,
-   not a flag. The exception is age_onset and onset_category, which are
-   filled when you can name them, under their own rule above: an onset read
-   from the first feature the paper dates goes in the field, flagged. An
-   onset you cannot name ("in her thirties", "since childhood" for the age)
-   still stays None. A pedigree symbol, a kinship word and a cohort or family
-   description are not implications: the sex rule and COHORT AND FAMILY
-   DESCRIPTIONS above say why, and the same holds for the affected status a
-   filled symbol shows.
+1. Name the value (the rule is in FLAGS). A value the paper lets you read
+   for this patient without stating it in so many words goes in the field,
+   with an inferred flag: an age from a dated event ("died two years after
+   the diagnosis at 40" is a death at 42), an onset from the first feature
+   the paper dates, a report age from the year of birth and the year of the
+   examination. Do not leave it in the
+   basis of an Unknown field.
+   Three readings are ruled out, and stay Unknown or None with the reason in
+   the basis: a range or an estimate for an age ("in her thirties", "since
+   childhood"); a country from a surname, an identifier prefix or a study
+   site; an affected status from a genotype alone.
+   A pedigree symbol, a kinship word and a cohort or family description are
+   the paper stating the value, not you reading it in: the sex rule and
+   COHORT AND FAMILY DESCRIPTIONS above say why, the same holds for the
+   affected status a filled symbol shows, and none of them is flagged.
 2. Use enum values when possible; otherwise use "Other" or "Unknown".
-3. If a field is not stated for this patient, return Unknown (or None for ages/twin_type).
+3. If the paper gives nothing to name a value from for this patient, return Unknown (or None for ages/twin_type).
 4. The output also carries a "flags" list (the rule is in CORE EXTRACTION
    RULES). Kinds:
    - conflict: a stated value that differs between the table, the text, a
@@ -246,10 +248,12 @@ Guidelines:
      as a circle, a "woman" the text calls the father.
    - ambiguous: an age tied to an event the paper does not name clearly
      (a diagnosis age taken from an evaluation), or given as a range.
-   - inferred: an age_onset or onset_category filled from a feature the
-     paper dates, not from a stated onset. Name the feature, and any other
-     age that could be the onset.
-   Not: a field the paper leaves unstated, a value rule 1 kept at Unknown,
+   - inferred: a value read from what the paper says about this patient
+     rather than stated for the field (rule 1): an onset from a dated
+     feature, an age worked out from two the paper gives. Name what it was
+     read from, and any other value that could be
+     meant. One flag for a patient's inferred values, naming each field.
+   Not: a field the paper gives nothing for, a reading rule 1 rules out,
    a value taken from the cohort or family description (the rule above makes
    it a statement about the member), a unit conversion, proband status or
    the relationship to the proband

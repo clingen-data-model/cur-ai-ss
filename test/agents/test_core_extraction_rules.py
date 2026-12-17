@@ -476,8 +476,8 @@ def test_demographics_prompt_reads_sex_from_the_pedigree_and_kinship_words():
     assert '"her brother" states Male for the brother' in prompt
     assert 'none of them\n    leaves sex Unknown' in prompt
     assert (
-        'A pedigree symbol, a kinship word and a cohort or family\n   description are not implications'
-        in prompt
+        'A pedigree symbol, a kinship word and a cohort or family description are\n'
+        '   the paper stating the value, not you reading it in' in prompt
     )
     assert 'a sex from a pedigree symbol or a kinship word' not in prompt
     # Text and figure disagreeing is a conflict to surface, not a coin flip.
@@ -485,42 +485,62 @@ def test_demographics_prompt_reads_sex_from_the_pedigree_and_kinship_words():
     assert 'a "brother" drawn\n     as a circle' in prompt
 
 
-def test_a_field_the_agent_can_name_is_filled_and_flagged():
-    """Validation set, 2026-12: the tool left a field empty when the paper did
-    not state the value in so many words, with the value named in the empty
-    field's basis, because the shared rule said to put an implied value
-    there. FANCM: skin cancers excised from age 26, no onset stored. LZTR1:
-    heart defects on the newborn's echocardiogram, no onset stored. Every
-    value is a suggestion until a curator confirms it, so the value goes in
-    the field with an inferred flag. Fields opt in one at a time; onset is
-    the first."""
-    assert 'Fill a field you can name the value for' in FLAG_RULES
-    assert 'is "filled when you can name it"' in FLAG_RULES
-    assert 'and an inferred flag' in FLAG_RULES
-    assert 'fill the one the paper supports better and name the other' in FLAG_RULES
-    # The limits: one value, tied to this row; everything else stays empty.
-    assert 'Not a range, an estimate, or a fact about someone else' in FLAG_RULES
-    assert 'A field your task does not\n  mark this way follows its own rule' in (
+def test_a_value_the_agent_can_name_goes_in_the_field_flagged():
+    """Validation set, 2026-12: across the single-proband papers the tool left
+    hundreds of fields Unknown or empty with a value named in the empty
+    field's own basis, because the shared rule said that is where an implied
+    value goes, and the demographics prompt opened "Extract only stated
+    information. Do NOT infer." FANCM: skin cancers excised from age 26, no
+    onset stored. LZTR1: heart defects on the newborn's echocardiogram, no
+    onset stored. Every value is a suggestion until a curator confirms it,
+    so the general rule is now to name the value and flag it."""
+    assert '- Name the value.' in FLAG_RULES
+    assert (
+        'If your basis\n  for a field would name a value for it, that value goes in the field'
+        in FLAG_RULES
+    )
+    assert 'the field gets an inferred flag' in FLAG_RULES
+    assert 'fill the one the paper supports better and\n  name the other' in FLAG_RULES
+    # The limits: one value for this row, and readings a task rules out by name.
+    assert 'a range or an estimate ("in her thirties")' in FLAG_RULES
+    assert 'a reading your task rules out by name' in FLAG_RULES
+    # Identifiers are the exception: annotation is keyed on them.
+    assert 'An identifier, coordinate, accession or ontology term is never named' in (
         FLAG_RULES
     )
-    # The old instruction stands for fields that have not opted in.
-    assert "value in that field's basis, not in a flag" in FLAG_RULES
-    assert 'A field filled when you can\n    name it is not withheld' in FLAG_RULES
+    # The agent checks its own empty fields before returning.
+    assert (
+        "read each Unknown and empty field's basis: if it names a\n  value, move the value into the field"
+        in FLAG_RULES
+    )
+    # The instruction that put the value in the basis is gone.
+    assert "value in that field's basis, not in a flag" not in FLAG_RULES
+    assert 'no-inference rule' not in FLAG_RULES
 
     prompt = INDIVIDUAL_DEMOGRAPHICS_AGENT_INSTRUCTIONS
-    assert 'age_onset is filled when you can name it' in prompt
+    assert 'Extract only stated information. Do NOT infer.' not in prompt
+    assert '1. Name the value (the rule is in FLAGS).' in prompt
+    assert 'Do not leave it in the\n   basis of an Unknown field' in prompt
+    # What still stays empty, each named.
+    assert 'a range or an estimate for an age ("in her thirties"' in prompt
     assert (
-        'the youngest age\n    at which it reports a feature of the condition' in prompt
+        'a country from a surname, an identifier prefix or a study\n   site' in prompt
     )
-    # A diagnosis, report or death age bounds the onset without naming it.
+    assert 'an affected status from a genotype alone' in prompt
+    # Onset: the first dated feature; a later age only bounds it; birth is
+    # Congenital with no number.
+    assert (
+        'the onset is the youngest age\n    at which it reports a feature of the condition'
+        in prompt
+    )
     assert 'is not an onset by itself' in prompt
-    # Present at birth: the category says it, with no number.
     assert 'age_onset is None\n    and onset_category says Congenital' in prompt
-    assert 'one flag for the two fields' in prompt
-    # The no-inference guideline keeps every other field, and names the exception.
-    assert 'Extract only stated information. Do NOT infer.' in prompt
-    assert 'The exception is age_onset and onset_category' in prompt
-    assert '- inferred: an age_onset or onset_category filled from a feature' in prompt
+    # A pronoun states sex, like a kinship word: no flag for it.
+    assert 'a pronoun used for them\n      (he, she, his, her)' in prompt
+    assert (
+        '- inferred: a value read from what the paper says about this patient' in prompt
+    )
+    assert "One flag for a patient's inferred values, naming each field" in prompt
 
 
 def test_demographics_prompt_takes_ancestry_and_status_from_the_cohort_description():
