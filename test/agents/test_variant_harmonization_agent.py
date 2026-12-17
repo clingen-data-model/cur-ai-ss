@@ -607,3 +607,58 @@ def test_an_intron_name_is_written_as_a_c_description_in_state_3():
     assert 'do not try\n    its neighbours' in state_3
     assert 'does not hold it\n    back' in state_3
     assert harmonization.intron_boundaries in harmonization.agent.tools
+
+
+# ClinVar records that cite the paper. Paper 10 (PMID 34964109) writes a TSEN2
+# splice variant as c.914-5T>A, a position no TSEN2 transcript has an exon
+# edge at; it is NM_025265.4:c.1100-5T>A, "intron 9" as the paper says, and
+# ClinVar holds that record from a submission citing the paper. With no
+# protein change State 4 never searched ClinVar, so the variant came back
+# with every field null. A search by gene and PMID returns two records, the
+# other a missense of the same paper, so the citation alone decides nothing.
+
+
+def test_the_citation_search_names_the_gene_and_the_paper():
+    assert harmonization.clinvar_citation_term(' TSEN2 ', '34964109') == (
+        'TSEN2[gene] AND 34964109[pmid]'
+    )
+
+
+@pytest.mark.parametrize(
+    'gene, pmid',
+    [
+        ('TSEN2', 'PMC8700000'),
+        ('TSEN2', '34964109 OR 1'),
+        ('TSEN2', ''),
+        ('TSEN2] OR all[filter', '34964109'),
+        ('', '34964109'),
+    ],
+)
+def test_the_citation_search_takes_nothing_but_a_symbol_and_digits(gene, pmid):
+    """Both parts go into an Entrez expression, and the PMID comes from a
+    paper row a curator can edit."""
+    with pytest.raises(ValueError):
+        harmonization.clinvar_citation_term(gene, pmid)
+
+
+def test_state_4b_is_the_last_resort_and_takes_only_the_same_change():
+    rules = VARIANT_HARMONIZATION_AGENT_INSTRUCTIONS
+    assert 'STATE 4B — CLINVAR RECORDS THAT CITE THIS PAPER' in rules
+    # Only when nothing resolved, once, and never to confirm a resolved one.
+    assert 'The input has a pmid, AND nothing has resolved' in rules
+    assert 'never use it to confirm or replace a resolved one' in rules
+    assert (
+        'You may not call clinvar_records_citing_paper more than once, and only in State 4B'
+        in rules
+    )
+    assert 'State 4B comes first when\nthe input has a pmid' in rules
+    # Citing the paper is not being this variant.
+    assert 'record is not this variant because it cites the paper' in rules
+    assert 'the same reference and alternate bases' in rules
+    assert 'the same offset from the exon edge and the\n      same side of it' in rules
+    # One candidate is stored, flagged; several are named and none stored.
+    assert 'Exactly one candidate: it is the variant' in rules
+    assert 'confidence\n      low and an inferred flag' in rules
+    assert 'More than one candidate, or none: store nothing' in rules
+    assert '- inferred: the allele was taken from a ClinVar record that cites' in rules
+    assert '    - A ClinVar record that cites the paper (State 4B)' in rules

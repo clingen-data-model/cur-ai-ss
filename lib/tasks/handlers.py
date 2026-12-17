@@ -1462,6 +1462,19 @@ async def handle_segregation_analysis_computed(task_id: int) -> None:
         )
 
 
+def harmonization_input(paper: PaperDB, variant_row: VariantDB) -> dict[str, Any]:
+    """What Variant Harmonization is given: the gene, the variant's plain
+    fields, and the paper's PMID for the lookup of ClinVar records that cite
+    it (State 4B), unless that lookup is switched off."""
+    variant_input: dict[str, Any] = {
+        'gene_symbol': paper.gene.symbol,
+        **{f: getattr(variant_row, f) for f in Variant.model_fields},
+    }
+    if env.HARMONIZATION_CLINVAR_BY_PMID and paper.pmid:
+        variant_input['pmid'] = paper.pmid
+    return variant_input
+
+
 async def handle_variant_harmonization(task_id: int) -> None:
     """Harmonize a variant to standard genomic coordinates."""
     variant_id: int | None = None
@@ -1494,10 +1507,7 @@ async def handle_variant_harmonization(task_id: int) -> None:
             return
 
         # Extract variant payload
-        variant_input = {
-            'gene_symbol': paper.gene.symbol,
-            **{f: getattr(variant_row, f) for f in Variant.model_fields},
-        }
+        variant_input = harmonization_input(paper, variant_row)
 
     agent_sess = agent_session(task_id)
     task_data = f'Variant JSON:\n{json.dumps(variant_input, indent=2)}'

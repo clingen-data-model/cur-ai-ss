@@ -69,6 +69,11 @@ def clinvar_lookup(query: str) -> List[Dict[str, Any]]:
         "BRCA1 AND (Arg157Ser OR p.Arg157Ser OR R157S)"
     """
 
+    return _clinvar_search(query)
+
+
+def _clinvar_search(term: str) -> List[Dict[str, Any]]:
+    """ClinVar's records for an Entrez search term, flattened."""
     headers = {'content-type': 'application/json'}
 
     # ---------------------
@@ -77,7 +82,7 @@ def clinvar_lookup(query: str) -> List[Dict[str, Any]]:
     esearch_url = f'{EUTILS_BASE}/esearch.fcgi'
     esearch_params: dict[str, str | int] = {
         'db': 'clinvar',
-        'term': query,
+        'term': term,
         'retmax': 100,
         'retmode': 'json',
         'sort': 'relevance',
@@ -115,6 +120,37 @@ def clinvar_lookup(query: str) -> List[Dict[str, Any]]:
     r = session.get(esummary_url, params=esummary_params, headers=headers, timeout=10)
     r.raise_for_status()
     return _clinvar_records(r.json())
+
+
+@function_tool
+def clinvar_records_citing_paper(gene: str, pmid: str) -> List[Dict[str, Any]]:
+    """
+    ClinVar's records for variants of this gene whose submissions cite this
+    paper. The same fields as clinvar_lookup.
+
+    A submitter who cites the paper is reporting what they took its variant
+    to be, so a record here is another reader's placement of one of the
+    paper's variants, not the paper's own statement. Most papers have none.
+
+    - gene: HGNC symbol
+    - pmid: the paper's PubMed ID, digits only
+    """
+    try:
+        term = clinvar_citation_term(gene, pmid)
+    except ValueError:
+        return []
+    return _clinvar_search(term)
+
+
+def clinvar_citation_term(gene: str, pmid: str) -> str:
+    """The Entrez term for a gene's ClinVar records that cite a paper. Both
+    parts are checked, since they go into a search expression."""
+    gene, pmid = gene.strip(), pmid.strip()
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', gene):
+        raise ValueError(f'Not a gene symbol: {gene!r}')
+    if not re.fullmatch(r'\d+', pmid):
+        raise ValueError(f'Not a PubMed ID: {pmid!r}')
+    return f'{gene}[gene] AND {pmid}[pmid]'
 
 
 def _clinvar_records(summary_data: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1253,6 +1289,7 @@ You may not skip states.
 You may not revisit a previous state except where explicitly allowed.
 You may not call clinvar_lookup more than once.
 You may not call dbsnp_lookup more than once.
+You may not call clinvar_records_citing_paper more than once, and only in State 4B.
 You should not need to call select_canonical_transcript for the gene more than once per genome build.
 You should not need to call genomic_accession_for_gene_and_transcript more than once per gene and transcript.
 After allele_registry_resolver, you may call gnomad_style_ids_from_variant_validator once if needed to derive gnomad-style coordinates.
@@ -1293,6 +1330,10 @@ returning; the run returns once, from State 6, after reconciling. A notation
 that does not resolve is recorded as such and does not stop the others.
 State 4 is entered only when none of them resolved.
 
+Wherever a state below ends with every normalized field null -- no notation
+resolved, State 4 did not apply or found nothing -- State 4B comes first when
+the input has a pmid.
+
 ============================================================
 STATE 0 — INITIAL DATA ASSESSMENT
 ============================================================
@@ -1308,6 +1349,7 @@ Use the following fields of the provided structured input:
 - hgvs_c
 - hgvs_p
 - hgvs_g
+- pmid (the paper's PubMed ID, when it has one; used only by State 4B)
 
 Notation in these fields is sometimes wrong in a way the paper itself is not.
 It was read out of a PDF, and a text layer can declare the wrong character for a
@@ -1640,7 +1682,50 @@ Case C — ClinVar empty:
     If dbsnp_lookup returns no usable results:
         RETURN outputs with all normalized fields as None.
 
-If EITHER clinvar_lookup OR dbsnp_lookup returns no results RETURN outputs with all normalized fields as None.
+If EITHER clinvar_lookup OR dbsnp_lookup returns no results, go to State 4B
+when it applies; otherwise RETURN outputs with all normalized fields as None.
+
+============================================================
+STATE 4B — CLINVAR RECORDS THAT CITE THIS PAPER
+============================================================
+
+Condition:
+The input has a pmid, AND nothing has resolved: States 1 to 3 resolved no
+notation, and State 4 either did not apply (no protein change, no inferred
+terms) or returned nothing. This is the last resort for a change the paper
+wrote in a numbering no transcript accepts. Never enter it for a variant that
+resolved, and never use it to confirm or replace a resolved one.
+
+You may call clinvar_records_citing_paper EXACTLY ONCE, with the gene and the
+pmid.
+
+A record it returns is a variant of this gene that a ClinVar submitter
+reported from this paper. The paper usually reports several variants, so a
+record is not this variant because it cites the paper. It is a candidate only
+when it is the same change as the paper wrote, in everything but the
+numbering:
+    - a substitution: the same reference and alternate bases;
+    - a deletion, duplication or insertion: the same kind and the same
+      length, and the same bases where the paper gives them;
+    - an intronic change: also the same offset from the exon edge and the
+      same side of it ("-5" stays "-5"; "+1" stays "+1");
+    - a protein change, where the paper gives one: the same reference and
+      substituted residues;
+    - where the paper names the exon or intron, the record's position is in
+      that exon or intron on the record's transcript (intron_boundaries
+      gives an intron's flanking positions).
+A record that differs in any of these is another of the paper's variants.
+
+Then:
+    - Exactly one candidate: it is the variant. Resolve it as State 4's Case
+      A or B does, go on to States 5 and 6, and return it with confidence
+      low and an inferred flag. The basis and the flag both say what the
+      paper wrote, what ClinVar's record names, and that the record was
+      found through submissions citing this paper and not from the paper's
+      own notation.
+    - More than one candidate, or none: store nothing. RETURN outputs with
+      all normalized fields as None and the unresolved flag; when there were
+      candidates, name each in the flag so a curator can choose.
 
 ============================================================
 STATE 5 — GNOMAD COORDINATES (POST-REGISTRY)
@@ -1688,6 +1773,7 @@ medium:
     - Derived gnomAD coordinates via VariantValidator post-processing
 
 low:
+    - A ClinVar record that cites the paper (State 4B)
     - Partial recovery only
     - Resolution resting on a term inferred from a description (State 0)
     - No resolution possible
@@ -1723,6 +1809,9 @@ FLAGS for this task. Kinds:
   records both forms.
 - unresolved: no genomic allele could be derived, or only part of the
   identity resolved.
+- inferred: the allele was taken from a ClinVar record that cites the paper
+  (State 4B), since the paper's own notation resolved nowhere. Name the
+  paper's notation and the record's.
 - mismatch: the registry's consequence differs from the paper's where the
   paper's is the functional one (a splice-driven deletion the registry calls
   synonymous).
@@ -1752,6 +1841,7 @@ agent = Agent(
         transcripts_fitting_description,
         intron_boundaries,
         clinvar_lookup,
+        clinvar_records_citing_paper,
         dbsnp_lookup,
     ],
 )

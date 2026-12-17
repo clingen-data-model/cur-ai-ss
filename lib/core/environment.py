@@ -28,6 +28,13 @@ class Env(BaseSettings):
     NCBI_API_KEY: Optional[str] = None
     NCBI_EMAIL: Optional[str] = None
 
+    # Variant Harmonization's last resort: when a variant's own notation
+    # resolves nowhere, look up the ClinVar records of the gene that cite the
+    # paper's PMID. False withholds the PMID from the agent, for a run that
+    # scores harmonization against ClinVar-derived answers, where the lookup
+    # would hand over the answer (docs/pipeline.md, Variant Harmonization).
+    HARMONIZATION_CLINVAR_BY_PMID: bool = True
+
     # Model selection: LiteLLM-style '<provider>/<model>' names, prefix
     # required ('openai/gpt-5.6-luna', 'anthropic/claude-sonnet-5').
     # 'openai/' goes to the agents SDK's default provider, 'anthropic/'
