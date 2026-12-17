@@ -822,3 +822,24 @@ def test_every_testing_method_is_defined():
     assert '<<TESTING_METHODS>>' not in prompt
     for method in TestingMethod:
         assert f'  - `{method.value}`: ' in prompt
+
+
+def test_demographics_prompt_keeps_gestational_ages_out_and_takes_weeks():
+    """Validation set, 2026-12. HYLS1 Fetus 2, "15 weeks' gestation", was
+    stored as a report age of 15 Years: a gestational age counts weeks of
+    pregnancy and the four age fields count from birth. PIGA IV-2 "11 weeks"
+    and IV-4 "10 weeks" were stored as 11 and 10 Months, since the unit enum
+    had no weeks."""
+    prompt = INDIVIDUAL_DEMOGRAPHICS_AGENT_INSTRUCTIONS
+    assert (
+        'A gestational age counts weeks\n    of pregnancy and is never written to any of them, in any unit'
+        in prompt
+    )
+    assert 'age_onset is None and onset_category is\n    Antenatal' in prompt
+    # Being born early is not an onset.
+    assert 'delivered\n    says nothing about onset' in prompt
+    # Postnatal weeks are ordinary ages, in their own unit.
+    assert 'are\n    ages from birth and are extracted, in Weeks' in prompt
+    assert '(enum: Years, Months, Weeks, Days)' in prompt
+    assert 'is 11 Weeks, not 11 Months or 77 Days' in prompt
+    assert 'the first 28 days (4 weeks)' in prompt

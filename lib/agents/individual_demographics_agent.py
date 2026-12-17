@@ -71,10 +71,23 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
   - A patient the paper gives at two ages (examined at 4, seen again at 9) is
     reported at the later one: age_report is the oldest age the paper gives
     for them, and a younger age is an earlier examination, named in the basis.
+  - These four are ages counted from birth. A gestational age counts weeks
+    of pregnancy and is never written to any of them, in any unit: "15 weeks'
+    gestation", "20 WG", "terminated at 22 weeks", "at 30 weeks of
+    pregnancy", "born at 34 weeks". A fetus, a pregnancy that was terminated
+    and a stillbirth have no age at report, diagnosis or death: those fields
+    are None, with the gestational age in the basis. When the gestational
+    age is when a feature of the condition was found (a prenatal scan, the
+    examination of a fetus), age_onset is None and onset_category is
+    Antenatal. The week of pregnancy at which a liveborn child was delivered
+    says nothing about onset.
+    "11 weeks old", "died at 6 weeks of age" and "seizures from 3 weeks" are
+    ages from birth and are extracted, in Weeks.
 
-- age_diagnosis_unit, age_report_unit, age_death_unit, age_onset_unit (enum: Years, Months, Days):
+- age_diagnosis_unit, age_report_unit, age_death_unit, age_onset_unit (enum: Years, Months, Weeks, Days):
   - Extract the unit of measurement for the corresponding age field
-  - Match the unit as stated in the source text
+  - Match the unit as stated in the source text. Never convert: "11 weeks"
+    is 11 Weeks, not 11 Months or 77 Days
   - Must be populated if the corresponding age field is populated; must be null if age is null
   - Prefer the unit as explicitly stated; if ambiguous or missing, infer from context (e.g., decimal ages typically indicate years)
   - If the unit is hours, round to the nearest day for the age value and set unit to Days
@@ -82,7 +95,7 @@ Each field (except the *_unit fields) is an EvidenceBlock containing:
 
 - onset_category (EvidenceBlock[enum: Antenatal, Congenital, Neonatal, Infantile, Childhood, Juvenile, Adult, Unknown]):
   - HPO's onset classes. From age_onset by HPO's bounds when the paper gives
-    a number: Neonatal is the first 28 days, Infantile to the first birthday,
+    a number: Neonatal is the first 28 days (4 weeks), Infantile to the first birthday,
     Childhood to the fifth, Juvenile to the sixteenth, Adult from there.
     Without a number, from the paper's word: "congenital" or "at birth" is
     Congenital, "prenatal" or "in utero" Antenatal, "infantile-onset"
