@@ -28,6 +28,15 @@ class Env(BaseSettings):
     NCBI_API_KEY: Optional[str] = None
     NCBI_EMAIL: Optional[str] = None
 
+    # The SpliceAI Lookup that Variant Annotation asks for splice scores
+    # (lib/agents/variant_annotation_agent.py). The default is the public
+    # API, which allows several requests a minute per user, so each worker
+    # process spaces its calls SPLICEAI_LOOKUP_MIN_INTERVAL_S apart. A
+    # self-hosted instance (docker image weisburd/spliceai-38) has no limit:
+    # point the URL at it and set the interval to 0.
+    SPLICEAI_LOOKUP_URL: str = 'https://spliceai-38-xwkwwwxdwq-uc.a.run.app'
+    SPLICEAI_LOOKUP_MIN_INTERVAL_S: float = 10.0
+
     # Model selection: LiteLLM-style '<provider>/<model>' names, prefix
     # required ('openai/gpt-5.6-luna', 'anthropic/claude-sonnet-5').
     # 'openai/' goes to the agents SDK's default provider, 'anthropic/'

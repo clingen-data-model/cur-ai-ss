@@ -555,14 +555,21 @@ class HarmonizedVariantDB(Base):
 
 
 class SpliceAI(BaseModel):
-    """SpliceAI prediction data, from VEP or else the SpliceAI Lookup."""
+    """SpliceAI prediction data, from the SpliceAI Lookup or else VEP."""
 
     max_score: float = 0.0
     effect_type: Optional[str] = None
     position: Optional[int] = None
+    # How far either side of the variant the model looked: 500 from the
+    # SpliceAI Lookup, 50 for VEP's precomputed score, which cannot see a
+    # site further out. None on a row stored before 2026-12-17, when every
+    # score was at 50.
+    distance: Optional[int] = None
 
     @classmethod
-    def from_raw(cls, raw: Dict[str, Any]) -> 'SpliceAI':
+    def from_raw(
+        cls, raw: Dict[str, Any], distance: Optional[int] = None
+    ) -> 'SpliceAI':
         """Convert raw SpliceAI dict into max_score, effect_type, position.
 
         VEP gives the delta scores as numbers, the SpliceAI Lookup as
@@ -581,7 +588,12 @@ class SpliceAI(BaseModel):
                 effect_type = ds
                 position = raw.get(dp)
 
-        return cls(max_score=max_score, effect_type=effect_type, position=position)
+        return cls(
+            max_score=max_score,
+            effect_type=effect_type,
+            position=position,
+            distance=distance,
+        )
 
 
 class AnnotatedVariant(BaseModel):
