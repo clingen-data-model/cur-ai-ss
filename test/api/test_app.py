@@ -1090,6 +1090,8 @@ def test_get_variants_harmonized_and_enriched(client, db_session, seeded_paper):
         'max_score': 0.2,
         'effect_type': 'DS_DG',
         'position': -7,
+        # A score stored before the window was recorded has no distance.
+        'distance': None,
     }
     assert v['annotated_variant']['gnomad_top_level_af'] == 0.0001
     assert v['annotated_variant']['gnomad_popmax_af'] == 0.0003
